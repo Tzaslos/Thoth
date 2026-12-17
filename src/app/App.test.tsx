@@ -26,6 +26,12 @@ beforeEach(() => {
     if (command === "get_settings") return Promise.resolve([...mocks.settings]);
     if (command === "get_leagues") return Promise.resolve([{ id: "Standard", name: "Standard", active: true }]);
     if (command === "get_market_categories") return Promise.resolve([{ id: "currency", displayName: "Currency", apiCategory: "Currency", collectionType: "exchange", enabled: true }]);
+    if (command === "get_dashboard_summary") return Promise.resolve({ leagueId: "Standard", itemCount: 0, stashCategoryCount: 0, latestItemObservationAt: null, validCurrencyRateCount: 0, currencyCategoryCount: 0, latestCurrencyObservationAt: null, priceSnapshotCount: 0, currencySnapshotCount: 0, historicalItemCount: 0, latestObservationAt: null, observationAgeSeconds: null, freshness: "unavailableSourceData", source: { name: "Public PoE2 market API", enabled: true, healthStatus: "unknown", lastSuccessfulCollection: null, lastAttemptedCollection: null, healthMessage: null }, latestJob: null });
+    if (command === "get_dashboard_activity") return Promise.resolve([]);
+    if (command === "get_market_movers") return Promise.resolve({ windowDays: 7, increases: [], decreases: [] });
+    if (command === "get_dashboard_currency_summary") return Promise.resolve([]);
+    if (command === "get_supported_currencies") return Promise.resolve([]);
+    if (command === "search_market_explorer") return Promise.resolve({ items: [], page: 1, pageSize: 50, totalRecords: 0, totalPages: 0, referenceCurrencies: [] });
     if (command === "get_collection_status") return Promise.resolve({ source: { sourceId: "poe_ninja", name: "poe.ninja", enabled: true, healthStatus: "unknown", lastSuccessfulCollection: null, lastAttemptedCollection: null, healthMessage: null }, jobs: [], recentLogs: [] });
     if (command === "start_market_collection") return Promise.resolve("manual-test-1");
     if (command === "set_market_category_enabled") return Promise.resolve();
@@ -42,8 +48,8 @@ describe("application shell", () => {
   it("loads local workspace and changes pages through navigation", async () => {
     render(<App />);
 
-    expect(await screen.findByText("Good to have you back.")).toBeTruthy();
-    expect(screen.getByText("local.sqlite3")).toBeTruthy();
+    expect(await screen.findByRole("heading", { name: "Overview" })).toBeTruthy();
+    expect(screen.getByText("Market coverage")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Analytics" }));
 
     expect(screen.getByRole("heading", { name: "Analytics" })).toBeTruthy();
@@ -59,7 +65,7 @@ describe("application shell", () => {
   it("keeps local preferences accessible and saves the selected log level", async () => {
     render(<App />);
 
-    await screen.findByText("Good to have you back.");
+    await screen.findByRole("heading", { name: "Overview" });
     fireEvent.click(screen.getByRole("button", { name: "Settings" }));
     fireEvent.change(screen.getByRole("combobox", { name: "Log level" }), { target: { value: "debug" } });
     fireEvent.click(screen.getByRole("button", { name: "Save setting" }));
@@ -70,10 +76,19 @@ describe("application shell", () => {
 
   it("opens collection status and triggers a manual Rust collection", async () => {
     render(<App />);
-    await screen.findByText("Good to have you back.");
+    await screen.findByRole("heading", { name: "Overview" });
     fireEvent.click(screen.getByRole("button", { name: "Collection" }));
     expect(await screen.findByText("Public PoE2 market API")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Collect now" }));
     expect(mocks.invoke).toHaveBeenCalledWith("start_market_collection", { leagueId: null, categoryId: null });
+  });
+
+  it("opens the paginated Market Explorer and renders its empty state", async () => {
+    render(<App />);
+    await screen.findByRole("heading", { name: "Overview" });
+    fireEvent.click(screen.getByRole("button", { name: "Market explorer" }));
+    expect(await screen.findByRole("heading", { name: "Market Explorer" })).toBeTruthy();
+    expect(await screen.findByText("No collected items match these filters.")).toBeTruthy();
+    expect(mocks.invoke).toHaveBeenCalledWith("search_market_explorer", expect.objectContaining({ filters: expect.objectContaining({ leagueId: "Standard", page: 1, pageSize: 50 }) }));
   });
 });

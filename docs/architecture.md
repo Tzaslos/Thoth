@@ -1,6 +1,6 @@
 # THOTH architecture
 
-Status: Architecture proposal based on the approved Technical Implementation Specification v1.0, dated 17 December 2026. Phase 01 and Phase 02 implementation records are appended below; later phase boundaries remain in effect.
+Status: Architecture proposal based on the approved Technical Implementation Specification v1.0, dated 17 December 2026. Phase 01–06 implementation records are appended below; later phase boundaries remain in effect.
 
 ## System boundaries
 
@@ -109,3 +109,11 @@ No automatic trading, in-game interaction, game-memory reading, player authentic
 - The independent `thoth-mcp` binary initializes the same local database and migrations as desktop/service processes, without starting collection. It exposes stdio and loopback-only Streamable HTTP at `/mcp` (default port 13306). Stdout is reserved for protocol messages. Phase 04 has no non-loopback mode, authentication, per-client permission system, or state-changing tool.
 - Thirteen specification tools and six read-only resources call existing Rust analytics/database services. Current and historical conversion use the game's collected exchange map, preserve the original valuation, and return quality and observation metadata. Currency choice is discovered from local records. Migration 0004 links current price rows to matching collection jobs, adds indexed exchange lookup and local preferred-display-currency storage, and leaves immutable snapshots unchanged. Missing legacy reference metadata is resolved from saved exchange snapshots at read time.
 - The Valuation page searches saved items, shows original and converted amounts, supports local display-currency preference, and charts stored historical conversions. See the Phase 04 completion report for compatibility and test evidence.
+
+## Phase 06 implementation record
+
+- `DashboardService` provides bounded, league-scoped summary, activity, movers, and currency-summary reads over existing current and snapshot tables. Snapshot activity uses market observation timestamps; movers require matching item/category/source/reference denomination and saved baselines. No derived market index or dashboard table was added.
+- `MarketExplorerService` validates typed filters and uses parameterized SQLite queries over current prices, items, and enabled stash categories. Sort expressions are allowlisted, results are server-paginated (maximum 100), and ties use item ID. The query plan uses the existing league/category index.
+- Six typed Tauri commands expose dashboard and item browsing. Item detail delegates currency conversion and historical analytics to existing Rust services; the frontend remains a presentation client.
+- The Overview page and Market Explorer use the existing dark React/Tailwind/Recharts UI. The dashboard displays actual snapshots, movers, currency rates, source health, and collection jobs. The Explorer preserves original values while showing optional conversion and bounded saved history.
+- See `dashboard.md`, `market-explorer.md`, `market-query-model.md`, and `phase-06-completion-report.md` for query and test details.

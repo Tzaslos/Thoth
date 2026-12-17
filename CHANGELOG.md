@@ -1,5 +1,13 @@
 # Change log
 
+## 2026-12-17 — Phase 06 dashboard and market explorer
+
+- Added a league-aware Overview dashboard for saved coverage, freshness, 7/30-day snapshot activity, same-denomination historical movers, collected currency summaries, and collection/source health.
+- Added local SQLite Market Explorer search, filters, safe sorting, bounded pagination, original and converted valuations, and historical item detail using existing analytics/conversion services.
+- Added six typed Tauri commands and no database migration. The existing league/category index is used by the Explorer query.
+- Fixed initial item detail selection when the Explorer category filter is set to all.
+- Verification: 9 frontend tests passed; production build passed; Rust all-target suite passed serially (51 unit and 2 integration tests); all-target check and isolated-target release build passed. See the Phase 06 completion report.
+
 ## 2026-12-17 — Phase 05 permissions, security and MCP management
 
 - Added migration 0005 for registered clients, client permissions, credential hashes, source grants, network approvals and security audit.

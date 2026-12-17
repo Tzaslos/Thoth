@@ -10,7 +10,7 @@ const panel = "rounded-xl border border-line bg-panel";
 const format = (value: number | null | undefined, unit?: string | null) => value == null ? "—" : `${value.toLocaleString(undefined, { maximumFractionDigits: 3 })}${unit ? ` ${unit}` : ""}`;
 const stamp = (value: number | null | undefined) => value == null ? "Unavailable" : new Date(value * 1000).toLocaleString();
 
-export default function ValuationPage({ selectedLeague, preferredCurrency, onSave }: { selectedLeague: string; preferredCurrency: string; onSave: (key: string, value: string) => Promise<boolean> }) {
+export default function ValuationPage({ selectedLeague, preferredCurrency, onSave, initialItemId, initialCategoryId }: { selectedLeague: string; preferredCurrency: string; onSave: (key: string, value: string) => Promise<boolean>; initialItemId?: string; initialCategoryId?: string }) {
   const [leagues, setLeagues] = useState<League[]>([]);
   const [categories, setCategories] = useState<MarketCategory[]>([]);
   const [league, setLeague] = useState(selectedLeague);
@@ -33,7 +33,7 @@ export default function ValuationPage({ selectedLeague, preferredCurrency, onSav
     void Promise.all([invoke<League[]>("get_leagues"), invoke<MarketCategory[]>("get_market_categories")]).then(([ls, cs]) => {
       setLeagues(ls); setCategories(cs);
       setLeague((current) => current || selectedLeague || ls[0]?.id || "");
-      setCategory((current) => current || cs.find((row) => row.collectionType === "stash")?.id || "");
+      setCategory((current) => initialCategoryId && cs.some((row) => row.id === initialCategoryId && row.collectionType === "stash") ? initialCategoryId : current || cs.find((row) => row.collectionType === "stash")?.id || "");
     }).catch((reason: unknown) => setError(String(reason)));
   }, [selectedLeague]);
   useEffect(() => {
@@ -51,10 +51,10 @@ export default function ValuationPage({ selectedLeague, preferredCurrency, onSav
     if (!league || !category) return;
     let active = true;
     void invoke<AnalyticsItemCandidate[]>("search_valuation_items", { leagueId: league, categoryId: category, query, limit: 100 }).then((rows) => {
-      if (active) { setItems(rows); setSelectedItem((current) => rows.some((row) => row.itemId === current) ? current : rows[0]?.itemId ?? ""); }
+      if (active) { setItems(rows); setSelectedItem((current) => rows.find((row) => row.itemId === initialItemId)?.itemId ?? (rows.some((row) => row.itemId === current) ? current : rows[0]?.itemId ?? "")); }
     }).catch((reason: unknown) => { if (active) setError(String(reason)); });
     return () => { active = false; };
-  }, [league, category, query]);
+  }, [league, category, query, initialItemId]);
   useEffect(() => {
     if (!league || !category || !selectedItem) { setValuation(null); setHistory([]); return; }
     let active = true;

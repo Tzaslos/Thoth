@@ -4,8 +4,10 @@ mod collection;
 mod commands;
 pub mod config;
 mod conversion;
+mod dashboard;
 mod db;
 mod error;
+mod market_explorer;
 mod mcp;
 mod permissions;
 mod sources;
@@ -89,6 +91,12 @@ pub fn run() {
             commands::get_currency_history,
             commands::get_retention_preview,
             commands::execute_historical_cleanup,
+            commands::get_dashboard_summary,
+            commands::get_dashboard_activity,
+            commands::get_market_movers,
+            commands::get_dashboard_currency_summary,
+            commands::search_market_explorer,
+            commands::get_market_item_detail,
             commands::search_valuation_items,
             commands::get_supported_currencies,
             commands::get_item_valuation,

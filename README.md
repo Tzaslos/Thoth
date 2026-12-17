@@ -4,7 +4,7 @@ Local-first market intelligence for Path of Exile 2. THOTH owns market collectio
 
 ## Project status
 
-Phase 02 adds a Rust poe.ninja adapter, a cache-aware collection service, current market storage, and local collection controls. Historical analytics and MCP remain future phases.
+Phase 03 adds immutable price and currency observations, Rust historical analytics, interactive charts, freshness indicators, and explicit local history retention. MCP remains a future phase.
 
 ## Prerequisites
 
@@ -43,7 +43,7 @@ SQLx applies embedded, ordered SQL files in `src-tauri/migrations/` on startup a
 
 ## Market collection
 
-The desktop Settings page controls poe.ninja, automatic collection, interval, concurrency, timeout/retries, leagues, and categories. The Collection page can trigger a manual run and inspect recent jobs/source health. The Rust backend uses only poe.ninja's documented HTTPS PoE2 economy endpoints; see [market data sources](docs/market-data-sources.md), [collection engine](docs/collection-engine.md), and [Phase 02 database](docs/database-phase-02.md).
+The desktop Settings page controls poe.ninja, automatic collection, interval, concurrency, timeout/retries, leagues, categories, and historical retention. The Collection page can trigger a manual run and inspect recent jobs/source health. Analytics displays separate stash valuations and currency-rate history from saved local snapshots; it makes no extra market requests. See [market data sources](docs/market-data-sources.md), [collection engine](docs/collection-engine.md), [Phase 02 database](docs/database-phase-02.md), [historical data](docs/historical-data.md), [analytics methods](docs/analytics-methodology.md), and [retention policy](docs/retention-policy.md).
 
 For collection without the desktop window, build the service binary with `cargo build --release --manifest-path src-tauri/Cargo.toml --bin thoth-service`, then launch `src-tauri/target/release/thoth-service.exe`. Run one complete configured cycle with `--once`; run a controlled endpoint check with `--live-check`. The service shares the database selected by `THOTH_DATABASE_PATH`, or the same per-user app-data database as the desktop on Windows. Do not run desktop and service against different database paths if they should share collection state.
 

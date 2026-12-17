@@ -15,6 +15,6 @@ New structures:
 - `collection_jobs` and `collection_logs`: run status, counters, failures and category diagnostics.
 - `http_response_cache`: response bodies, validators and expiry metadata for conditional requests.
 
-Foreign keys and lookup indexes are defined in the migration. Price and rate changes update current rows; immutable historical observations are intentionally deferred to Phase 03, so that phase can add append-only snapshot tables without replacing the current tables. Every category's market item and valuation/rate write is transactional. A failing constraint rolls back that category's database changes.
+Foreign keys and lookup indexes are defined in the migration. Every category's market item and valuation/rate write is transactional. Migration 0003 adds append-only price and currency snapshot tables without replacing the current tables; details are in [historical data](historical-data.md). It also corrects Phase 02 current observation timestamps from retained cache fetch times where possible.
 
 SQLite uses foreign keys, WAL, and a five-second busy timeout. Database files and journals remain local and are excluded from version control.

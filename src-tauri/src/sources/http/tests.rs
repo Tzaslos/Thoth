@@ -97,16 +97,25 @@ async fn sends_etag_and_last_modified_then_reuses_cached_body_after_304() {
         .unwrap();
     assert_eq!(first["count"], 7);
     assert_eq!(first_meta.http_status, 200);
+    assert!(!first_meta.from_cache && !first_meta.not_modified);
+    assert_eq!(first_meta.source_observed_at, first_meta.last_checked_at);
     let (second, second_meta): (serde_json::Value, _) = client
         .get_json("fixture:etag", url.clone(), &token)
         .await
         .unwrap();
     assert_eq!(second, first);
     assert!(second_meta.not_modified);
+    assert_eq!(
+        second_meta.source_observed_at,
+        first_meta.source_observed_at
+    );
+    assert!(second_meta.last_checked_at >= second_meta.source_observed_at);
     let (third, third_meta): (serde_json::Value, _) =
         client.get_json("fixture:etag", url, &token).await.unwrap();
     assert_eq!(third, first);
     assert!(third_meta.from_cache);
+    assert_eq!(third_meta.source_observed_at, first_meta.source_observed_at);
+    assert!(third_meta.last_checked_at >= second_meta.last_checked_at);
 
     let requests = transport.requests.lock().unwrap();
     assert_eq!(requests.len(), 2);

@@ -94,3 +94,11 @@ No automatic trading, in-game interaction, game-memory reading, player authentic
 - A Tokio collection service performs league discovery, selected-league and enabled-category collection with at most two requests concurrently, manual runs, scheduled runs, and cancellation. The desktop creates the service without binding it to the window lifetime; `thoth-service` runs the same backend independently.
 - Typed Tauri commands expose league/category lists, category enablement, manual run/cancel, job status, and source health. Settings drive collection; TypeScript does not access external market URLs.
 - The compact Collection page supports manual trigger and status inspection; its configuration lives in Settings. The full market dashboard remains Phase 06.
+
+## Phase 03 implementation record
+
+- Migration `0003_historical_analytics.sql` adds immutable `market_price_snapshots` and `currency_rate_snapshots`, indexed by identity/category/source/time. Phase 02 current tables remain authoritative for latest values. Existing current values are retained, and timestamps are repaired from still-cached source fetches where possible; history is not backfilled.
+- HTTP metadata distinguishes fresh 200, cache reuse, and 304. `source_observed_at` is distinct from the collection check time. Only new successful 200 responses create snapshots. Current value writes and snapshots remain in the same category transaction; a stale cached response cannot replace a newer current observation.
+- Rust analytics reads bounded records from SQLite. See [analytics methodology](analytics-methodology.md) for movement, sample means, log-return volatility, and insufficient/stale data behavior.
+- Retention defaults to unlimited; configured cleanup counts and deletes only snapshots, requires an explicit UI confirmation, executes transactionally, and records a collection log entry. See [retention policy](retention-policy.md).
+- The Analytics view keeps stash valuations and currency exchange rates separate and renders saved observations and rolling averages with Recharts. It does not fetch market data itself.

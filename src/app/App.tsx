@@ -23,6 +23,8 @@ import {
 import { invoke } from "@tauri-apps/api/core";
 import CollectionPage from "../features/collection/CollectionPage";
 import CollectionSettings from "../features/collection/CollectionSettings";
+import AnalyticsPage from "../features/analytics/AnalyticsPage";
+import RetentionSettings from "../features/analytics/RetentionSettings";
 
 type AppInfo = {
   version: string;
@@ -175,6 +177,8 @@ function App() {
             <Overview appInfo={appInfo} ready={settingsReady} error={error} onCollection={() => setActivePage("Collection")} />
           ) : activePage === "Settings" && settingsReady ? (
             <SettingsPage appInfo={appInfo} settings={settings} error={error} onSave={saveSetting} />
+          ) : activePage === "Analytics" ? (
+            <AnalyticsPage />
           ) : activePage === "Collection" ? (
             <CollectionPage />
           ) : (
@@ -228,6 +232,7 @@ function SettingsPage({
       </section>
 
       <CollectionSettings settings={settings} onSave={onSave} />
+      <RetentionSettings onSave={onSave} />
 
       <section className="mb-3 rounded-xl border border-line bg-panel">
         <div className="border-b border-line px-5 py-4"><h2 className="m-0 text-[12px] font-medium text-[#d7ddd8]">Logging</h2><p className="mb-0 mt-1 text-[10px] text-muted">Choose the minimum event level for the local backend.</p></div>

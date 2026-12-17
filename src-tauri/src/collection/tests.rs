@@ -29,6 +29,7 @@ struct MockSource {
     active: Arc<AtomicUsize>,
     max_active: Arc<AtomicUsize>,
     overview_calls: Arc<AtomicUsize>,
+    fetch_sequence: Arc<AtomicUsize>,
 }
 
 impl MockSource {
@@ -41,6 +42,7 @@ impl MockSource {
             active: Arc::new(AtomicUsize::new(0)),
             max_active: Arc::new(AtomicUsize::new(0)),
             overview_calls: Arc::new(AtomicUsize::new(0)),
+            fetch_sequence: Arc::new(AtomicUsize::new(0)),
         }
     }
 
@@ -80,6 +82,8 @@ impl MarketSource for MockSource {
                 http_status: 200,
                 from_cache: false,
                 not_modified: false,
+                source_observed_at: 1_700_000_000,
+                last_checked_at: 1_700_000_000,
             },
         ))
     }
@@ -148,7 +152,8 @@ impl MarketSource for MockSource {
         let retrieved_at = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .unwrap()
-            .as_secs() as i64;
+            .as_secs() as i64
+            + self.fetch_sequence.fetch_add(1, Ordering::SeqCst) as i64;
         Ok((
             MarketOverview {
                 observations: vec![observation],
@@ -160,6 +165,8 @@ impl MarketSource for MockSource {
                 http_status: 200,
                 from_cache: false,
                 not_modified: false,
+                source_observed_at: retrieved_at,
+                last_checked_at: retrieved_at,
             },
         ))
     }
@@ -225,6 +232,8 @@ async fn repeated_exchange_collection_updates_current_rates_without_duplicates()
     assert_eq!(first.records_retrieved, 1);
     assert_eq!(second.records_stored, 1);
     assert_eq!(database.currency_rate_count().await.unwrap(), 1);
+    assert_eq!(database.currency_snapshot_count().await.unwrap(), 2);
+    assert_eq!(database.price_snapshot_count().await.unwrap(), 0);
     assert_eq!(database.current_market_items_count().await.unwrap(), 1);
     assert_eq!(database.current_price_count().await.unwrap(), 0);
     let status = database.collection_status().await.unwrap();
@@ -260,14 +269,165 @@ async fn stash_prices_store_listings_and_survive_restart() {
 
     let reopened = Database::connect(&db_path).await.unwrap();
     assert_eq!(reopened.current_price_count().await.unwrap(), 1);
+    assert_eq!(reopened.price_snapshot_count().await.unwrap(), 1);
     let collector = service(&reopened, source);
     collector
         .collect_once(request, &CancellationToken::new())
         .await
         .unwrap();
     assert_eq!(reopened.current_price_count().await.unwrap(), 1);
+    assert_eq!(reopened.price_snapshot_count().await.unwrap(), 2);
     drop(collector);
     drop(reopened);
+    cleanup(db_path);
+}
+
+#[tokio::test]
+async fn cached_and_not_modified_payloads_keep_the_original_observation_time_without_snapshots() {
+    let db_path = path("snapshot-timestamps");
+    let database = Database::connect(&db_path).await.unwrap();
+    let league = league("League One");
+    database
+        .discover_leagues(std::slice::from_ref(&league))
+        .await
+        .unwrap();
+    let category = database
+        .market_categories(false)
+        .await
+        .unwrap()
+        .into_iter()
+        .find(|item| item.id == "unique_weapons")
+        .unwrap();
+    let source_time = 1_700_000_000;
+    let checked_later = source_time + 300;
+    let make_overview = |value, retrieved_at| MarketOverview {
+        observations: vec![MarketObservation {
+            item_id: "stash:UniqueWeapons:timestamp-test".into(),
+            name: "Timestamp Test Item".into(),
+            base_type: Some("Test Sword".into()),
+            category_id: category.id.clone(),
+            details_id: None,
+            primary_value: value,
+            reference_currency: None,
+            listing_count: Some(2),
+            metadata_json: None,
+        }],
+        currency_rates: Vec::new(),
+        reference_currency: None,
+        retrieved_at,
+    };
+    let first_job = database.start_job(Some(&league.id)).await.unwrap().unwrap();
+    database
+        .persist_overview(
+            first_job,
+            &league,
+            &category,
+            &make_overview(10.0, source_time),
+            SourceFetchMetadata {
+                http_status: 200,
+                from_cache: false,
+                not_modified: false,
+                source_observed_at: source_time,
+                last_checked_at: source_time,
+            },
+        )
+        .await
+        .unwrap();
+    database
+        .finish_job(first_job, "completed", 1, 1, None)
+        .await
+        .unwrap();
+    assert_eq!(database.price_snapshot_count().await.unwrap(), 1);
+
+    let cache_job = database.start_job(Some(&league.id)).await.unwrap().unwrap();
+    database
+        .persist_overview(
+            cache_job,
+            &league,
+            &category,
+            &make_overview(10.0, checked_later),
+            SourceFetchMetadata {
+                http_status: 200,
+                from_cache: true,
+                not_modified: false,
+                source_observed_at: source_time,
+                last_checked_at: checked_later,
+            },
+        )
+        .await
+        .unwrap();
+    database
+        .finish_job(cache_job, "completed", 1, 1, None)
+        .await
+        .unwrap();
+    assert_eq!(
+        database
+            .current_price_observed_at("stash:UniqueWeapons:timestamp-test", &league.id)
+            .await
+            .unwrap()
+            .as_deref(),
+        Some("2023-11-14T22:13:20.000Z")
+    );
+    assert_eq!(database.price_snapshot_count().await.unwrap(), 1);
+
+    let new_time = source_time + 600;
+    let fresh_job = database.start_job(Some(&league.id)).await.unwrap().unwrap();
+    let mut fresh_overview = make_overview(10.0, new_time);
+    fresh_overview.retrieved_at = new_time;
+    let mut metadata = SourceFetchMetadata {
+        http_status: 200,
+        from_cache: false,
+        not_modified: false,
+        source_observed_at: new_time,
+        last_checked_at: new_time,
+    };
+    database
+        .persist_overview(fresh_job, &league, &category, &fresh_overview, metadata)
+        .await
+        .unwrap();
+    database
+        .finish_job(fresh_job, "completed", 1, 1, None)
+        .await
+        .unwrap();
+    assert_eq!(database.price_snapshot_count().await.unwrap(), 2);
+    assert_eq!(
+        database
+            .current_price_observed_at("stash:UniqueWeapons:timestamp-test", &league.id)
+            .await
+            .unwrap()
+            .as_deref(),
+        Some("2023-11-14T22:23:20.000Z")
+    );
+
+    let stale_cache_job = database.start_job(Some(&league.id)).await.unwrap().unwrap();
+    metadata.http_status = 304;
+    metadata.from_cache = false;
+    metadata.not_modified = true;
+    metadata.source_observed_at = source_time;
+    metadata.last_checked_at = checked_later;
+    database
+        .persist_overview(
+            stale_cache_job,
+            &league,
+            &category,
+            &make_overview(1.0, source_time),
+            metadata,
+        )
+        .await
+        .unwrap();
+    database
+        .finish_job(stale_cache_job, "completed", 1, 1, None)
+        .await
+        .unwrap();
+    assert_eq!(
+        database
+            .current_price("stash:UniqueWeapons:timestamp-test", &league.id)
+            .await
+            .unwrap(),
+        Some((10.0, Some(2)))
+    );
+    assert_eq!(database.price_snapshot_count().await.unwrap(), 2);
+    drop(database);
     cleanup(db_path);
 }
 
@@ -430,7 +590,19 @@ async fn a_failed_category_transaction_rolls_back_its_item_write() {
         retrieved_at: 1_700_000_000,
     };
     assert!(database
-        .persist_overview(job_id, &league, &category, &overview)
+        .persist_overview(
+            job_id,
+            &league,
+            &category,
+            &overview,
+            SourceFetchMetadata {
+                http_status: 200,
+                from_cache: false,
+                not_modified: false,
+                source_observed_at: overview.retrieved_at,
+                last_checked_at: overview.retrieved_at,
+            }
+        )
         .await
         .is_err());
     assert_eq!(database.current_market_items_count().await.unwrap(), 0);

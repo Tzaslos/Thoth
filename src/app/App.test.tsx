@@ -47,7 +47,7 @@ describe("application shell", () => {
     fireEvent.click(screen.getByRole("button", { name: "Analytics" }));
 
     expect(screen.getByRole("heading", { name: "Analytics" })).toBeTruthy();
-    expect(screen.getByText("Phase 01 foundation")).toBeTruthy();
+    expect(screen.getByText("Historical market data")).toBeTruthy();
   });
 
   it("keeps local preferences accessible and saves the selected log level", async () => {

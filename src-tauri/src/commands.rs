@@ -2,6 +2,11 @@ use serde::Serialize;
 use tauri::State;
 
 use crate::{
+    analytics::{
+        AnalyticsCounts, AnalyticsCurrencyCandidate, AnalyticsItemCandidate, AnalyticsService,
+        CurrencyAnalytics, CurrencyHistoryRecord, ItemAnalytics, PriceHistoryRecord,
+        RetentionPreview, RetentionResult,
+    },
     app::AppState,
     db::{CollectionStatus, DataSourceHealth},
     error::{AppError, CommandError},
@@ -119,6 +124,22 @@ pub async fn update_setting(
             )));
         }
     }
+    if key == "history_retention_unit"
+        && !matches!(value.as_str(), "unlimited" | "days" | "months" | "years")
+    {
+        return Err(command_error(AppError::InvalidSetting(
+            "history_retention_unit must be unlimited, days, months, or years".into(),
+        )));
+    }
+    if key == "history_retention_amount"
+        && !value
+            .parse::<u32>()
+            .is_ok_and(|amount| (1..=3650).contains(&amount))
+    {
+        return Err(command_error(AppError::InvalidSetting(
+            "history_retention_amount must be between 1 and 3650".into(),
+        )));
+    }
     if key == "user_agent_contact"
         && (!value.is_ascii()
             || value.len() > 200
@@ -216,4 +237,173 @@ pub async fn get_data_source_health(
     state: State<'_, AppState>,
 ) -> Result<DataSourceHealth, CommandError> {
     state.database.source_health().await.map_err(command_error)
+}
+
+#[tauri::command(rename_all = "camelCase")]
+pub async fn get_analytics_items(
+    league_id: String,
+    category_id: String,
+    search: Option<String>,
+    limit: Option<u32>,
+    state: State<'_, AppState>,
+) -> Result<Vec<AnalyticsItemCandidate>, CommandError> {
+    AnalyticsService::new(state.database.clone())
+        .items(
+            &league_id,
+            &category_id,
+            search.as_deref().unwrap_or(""),
+            limit.unwrap_or(100),
+        )
+        .await
+        .map_err(command_error)
+}
+
+#[tauri::command(rename_all = "camelCase")]
+pub async fn get_analytics_currencies(
+    league_id: String,
+    category_id: String,
+    search: Option<String>,
+    limit: Option<u32>,
+    state: State<'_, AppState>,
+) -> Result<Vec<AnalyticsCurrencyCandidate>, CommandError> {
+    AnalyticsService::new(state.database.clone())
+        .currencies(
+            &league_id,
+            &category_id,
+            search.as_deref().unwrap_or(""),
+            limit.unwrap_or(100),
+        )
+        .await
+        .map_err(command_error)
+}
+
+#[tauri::command]
+pub async fn get_analytics_counts(
+    state: State<'_, AppState>,
+) -> Result<AnalyticsCounts, CommandError> {
+    let (price_snapshot_count, currency_snapshot_count) = state
+        .database
+        .history_record_counts()
+        .await
+        .map_err(command_error)?;
+    Ok(AnalyticsCounts {
+        price_snapshot_count,
+        currency_snapshot_count,
+    })
+}
+
+#[tauri::command(rename_all = "camelCase")]
+pub async fn get_item_analytics(
+    item_id: String,
+    league_id: String,
+    category_id: String,
+    chart_days: Option<u32>,
+    configurable_average_days: Option<u32>,
+    state: State<'_, AppState>,
+) -> Result<ItemAnalytics, CommandError> {
+    AnalyticsService::new(state.database.clone())
+        .item_analytics(
+            &item_id,
+            &league_id,
+            &category_id,
+            chart_days.unwrap_or(30),
+            configurable_average_days.unwrap_or(7),
+        )
+        .await
+        .map_err(command_error)
+}
+
+#[tauri::command(rename_all = "camelCase")]
+pub async fn get_currency_analytics(
+    currency_id: String,
+    league_id: String,
+    category_id: String,
+    chart_days: Option<u32>,
+    rolling_average_days: Option<u32>,
+    state: State<'_, AppState>,
+) -> Result<CurrencyAnalytics, CommandError> {
+    AnalyticsService::new(state.database.clone())
+        .currency_analytics(
+            &currency_id,
+            &league_id,
+            &category_id,
+            chart_days.unwrap_or(30),
+            rolling_average_days.unwrap_or(7),
+        )
+        .await
+        .map_err(command_error)
+}
+
+#[tauri::command(rename_all = "camelCase")]
+pub async fn get_price_history(
+    item_id: String,
+    league_id: String,
+    category_id: Option<String>,
+    from: Option<i64>,
+    to: Option<i64>,
+    limit: Option<u32>,
+    offset: Option<u32>,
+    state: State<'_, AppState>,
+) -> Result<Vec<PriceHistoryRecord>, CommandError> {
+    state
+        .database
+        .price_history_records(
+            &item_id,
+            &league_id,
+            category_id.as_deref(),
+            from,
+            to,
+            limit.unwrap_or(500),
+            offset.unwrap_or(0),
+        )
+        .await
+        .map_err(command_error)
+}
+
+#[tauri::command(rename_all = "camelCase")]
+pub async fn get_currency_history(
+    currency_id: String,
+    league_id: String,
+    category_id: Option<String>,
+    from: Option<i64>,
+    to: Option<i64>,
+    limit: Option<u32>,
+    offset: Option<u32>,
+    state: State<'_, AppState>,
+) -> Result<Vec<CurrencyHistoryRecord>, CommandError> {
+    state
+        .database
+        .currency_history_records(
+            &currency_id,
+            &league_id,
+            category_id.as_deref(),
+            from,
+            to,
+            limit.unwrap_or(500),
+            offset.unwrap_or(0),
+        )
+        .await
+        .map_err(command_error)
+}
+
+#[tauri::command]
+pub async fn get_retention_preview(
+    state: State<'_, AppState>,
+) -> Result<RetentionPreview, CommandError> {
+    AnalyticsService::new(state.database.clone())
+        .retention_preview()
+        .await
+        .map_err(command_error)
+}
+
+#[tauri::command]
+pub async fn execute_historical_cleanup(
+    confirmed: bool,
+    state: State<'_, AppState>,
+) -> Result<RetentionResult, CommandError> {
+    state
+        .database
+        .cleanup_historical_snapshots(confirmed)
+        .await
+        .map_err(command_error)
 }

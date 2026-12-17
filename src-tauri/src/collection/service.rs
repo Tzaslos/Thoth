@@ -397,7 +397,7 @@ impl CollectionService {
         let rows = overview.observations.len() as i64;
         let reference_currency = overview.reference_currency.as_deref().unwrap_or("none");
         self.database
-            .persist_overview(job_id, &league, &category, &overview)
+            .persist_overview(job_id, &league, &category, &overview, metadata)
             .await
             .map_err(|_| SourceError::Cache)?;
         self.database

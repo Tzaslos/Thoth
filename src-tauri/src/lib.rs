@@ -1,3 +1,4 @@
+mod analytics;
 mod app;
 mod collection;
 mod commands;
@@ -71,7 +72,16 @@ pub fn run() {
             commands::start_market_collection,
             commands::cancel_market_collection,
             commands::get_collection_status,
-            commands::get_data_source_health
+            commands::get_data_source_health,
+            commands::get_analytics_items,
+            commands::get_analytics_currencies,
+            commands::get_analytics_counts,
+            commands::get_item_analytics,
+            commands::get_currency_analytics,
+            commands::get_price_history,
+            commands::get_currency_history,
+            commands::get_retention_preview,
+            commands::execute_historical_cleanup
         ])
         .build(tauri::generate_context!())
         .expect("THOTH desktop runtime failed to initialize");

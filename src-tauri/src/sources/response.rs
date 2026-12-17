@@ -59,4 +59,6 @@ pub struct SourceFetchMetadata {
     pub http_status: u16,
     pub from_cache: bool,
     pub not_modified: bool,
+    pub source_observed_at: i64,
+    pub last_checked_at: i64,
 }

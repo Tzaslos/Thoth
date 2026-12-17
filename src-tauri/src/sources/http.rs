@@ -232,15 +232,22 @@ impl CachedHttpClient {
             .await
             .map_err(|_| SourceError::Cache)?;
         let now = unix_seconds();
-        if let Some(entry) = cached.as_ref().filter(|entry| entry.expires_at > now) {
+        if let Some(entry) = cached.as_mut().filter(|entry| entry.expires_at > now) {
             let payload =
                 serde_json::from_str(&entry.response_body).map_err(|_| SourceError::InvalidJson)?;
+            entry.last_checked_at = now;
+            self.database
+                .store_http_cache(cache_key, entry)
+                .await
+                .map_err(|_| SourceError::Cache)?;
             return Ok((
                 payload,
                 SourceFetchMetadata {
                     http_status: 200,
                     from_cache: true,
                     not_modified: false,
+                    source_observed_at: entry.fetched_at,
+                    last_checked_at: now,
                 },
             ));
         }
@@ -305,6 +312,8 @@ impl CachedHttpClient {
                         http_status: 304,
                         from_cache: false,
                         not_modified: true,
+                        source_observed_at: entry.fetched_at,
+                        last_checked_at: now,
                     },
                 ));
             }
@@ -353,6 +362,8 @@ impl CachedHttpClient {
                     http_status: response.status,
                     from_cache: false,
                     not_modified: false,
+                    source_observed_at: now,
+                    last_checked_at: now,
                 },
             ));
         }

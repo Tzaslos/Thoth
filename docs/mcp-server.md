@@ -31,7 +31,7 @@ The server listens on `http://127.0.0.1:13306/mcp`. Set `THOTH_MCP_PORT` to choo
 
 Both transports negotiate MCP protocol version `2025-11-25`. Read tools use local data. `request_market_refresh` can enqueue a supported refresh through the existing collection service after identity, permission and network policy checks; it accepts no URL or arbitrary HTTP parameters. The server does not expose credentials or local filesystem paths in results.
 
-See [tool contracts](mcp-tools.md), [client setup](mcp-client-setup.md), and the [completion report](phase-04-completion-report.md).
+See [tool contracts](mcp-tools.md), [client setup](mcp-client-setup.md), and the [completion report](phase-04-completion-report.md). Phase 07 adds permission-scoped watchlist and alert mutations, audited in the local watchlist audit table.
 
 ## Security boundary
 

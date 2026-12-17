@@ -65,4 +65,4 @@ thoth/
 
 ## Phase 01 files now present
 
-The Phase 01 foundation paths remain in place. Later phase modules now include source collection, analytics, MCP, conversion, dashboard, and market browsing. Phase 04 adds `src-tauri/src/mcp.rs`, `src-tauri/src/conversion/`, `src-tauri/src/bin/thoth-mcp.rs`, the migration 0004 SQL file, and `src/features/valuation/`. Phase 06 adds `src-tauri/src/dashboard/`, `src-tauri/src/market_explorer/`, `src/features/dashboard/`, and `src/features/market-explorer/`; it reuses the existing schema. Watchlists, alerting, and deployment beyond local operation remain later work.
+The Phase 01 foundation paths remain in place. Later phase modules include collection, analytics, MCP, conversion, dashboard, Market Explorer, and watchlists/alert analytics. Migration 0006 is `src-tauri/migrations/0006_watchlists_analytics.sql`; its Rust service is `src-tauri/src/watchlists.rs`; desktop UI is `src/features/watchlists/`. See [Phase 07 completion report](phase-07-completion-report.md).

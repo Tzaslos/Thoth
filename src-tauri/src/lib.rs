@@ -11,6 +11,7 @@ mod market_explorer;
 mod mcp;
 mod permissions;
 mod sources;
+mod watchlists;
 
 pub use mcp::McpMode;
 
@@ -112,7 +113,22 @@ pub fn run() {
             commands::revoke_mcp_credentials,
             commands::get_network_approvals,
             commands::decide_network_approval,
-            commands::get_network_audit
+            commands::get_network_audit,
+            commands::list_watchlists,
+            commands::get_watchlist_entries,
+            commands::get_watchlist_portfolio_summary,
+            commands::get_watchlist_historical_performance,
+            commands::create_watchlist,
+            commands::update_watchlist,
+            commands::add_watchlist_item,
+            commands::update_watchlist_entry,
+            commands::transfer_watchlist_item,
+            commands::get_watchlist_alert_events,
+            commands::get_watchlist_alert_rules,
+            commands::update_watchlist_alert_rule,
+            commands::acknowledge_watchlist_alerts,
+            commands::create_watchlist_alert_rule,
+            commands::compare_market_items
         ])
         .build(tauri::generate_context!())
         .expect("THOTH desktop runtime failed to initialize");

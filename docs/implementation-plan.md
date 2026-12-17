@@ -62,3 +62,6 @@ Complete Rust, TypeScript, MCP integration and compatibility coverage; exercise 
 - Preserve secrets and do not expose credentials through MCP or default exports.
 - Record architectural changes with original requirement, proposed change, and reason.
 - Exclusions in the specification remain excluded unless separately approved and designed.
+# Phase 07 status
+
+Phase 07 adds local watchlists, tracked item membership/history, denomination-aware targets, alert rules/events, current and historical portfolio APIs, item comparison, MCP permissions/audit, and the desktop Watchlists/alert-centre workflow. See [Phase 07 completion report](phase-07-completion-report.md) and [watchlist documentation](watchlists.md). Phase 08 remains gated on user acceptance.

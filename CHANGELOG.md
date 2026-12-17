@@ -1,5 +1,13 @@
 # Change log
 
+## 2026-12-17 — Phase 07 watchlists and analytics
+
+- Added migration 0006 for watchlists, stable item membership with history, denomination-aware targets, price alert rules/events, and audit rows.
+- Added shared Rust watchlist/alert services, current and historical portfolio valuation, crossing-trigger alert evaluation in the existing collection lifecycle, and MCP watchlist/alert/comparison/category tools with scoped permissions.
+- Replaced the Watchlists placeholder with a desktop list, tracked-item table, portfolio history, comparison, transfer, deletion confirmation, and alert centre. Added a Market Explorer tracking action.
+- Category-level median and movement rankings remain deferred pending validated methodology and coverage implementation; the category MCP tool reports count and freshness coverage.
+- Verification: pending final Windows and frontend run. See `docs/phase-07-completion-report.md`.
+
 ## 2026-12-17 — Phase 06 dashboard and market explorer
 
 - Added a league-aware Overview dashboard for saved coverage, freshness, 7/30-day snapshot activity, same-denomination historical movers, collected currency summaries, and collection/source health.

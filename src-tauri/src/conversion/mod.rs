@@ -1,7 +1,8 @@
 mod service;
 
 pub use service::{
-    ConversionService, CurrencyOption, HistoricalValuation, ItemValuation, PriceConversion,
+    ConversionQuality, ConversionService, CurrencyOption, HistoricalValuation, ItemValuation,
+    PriceConversion,
 };
 
 #[cfg(test)]

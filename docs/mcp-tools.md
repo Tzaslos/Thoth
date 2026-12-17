@@ -25,6 +25,23 @@ Resource responses distinguish `retrievedAt` (when THOTH generated the response)
 
 Historical valuation conversion is available through an additional `convert_historical_item_price` tool. `discover_currencies` returns currencies dynamically found in collected data for use in client selectors.
 
+### Watchlists and advanced analytics
+
+| Tool | Required permission | Purpose |
+|---|---|---|
+| `list_watchlists` | `watchlist.read` | List local watchlists and summary counts. |
+| `get_watchlist` | `watchlist.read` | Read a watchlist and current entry valuations. |
+| `manage_watchlist` | `watchlist.write` | Create, update, archive, restore, or soft-delete a watchlist. |
+| `manage_watchlist_item` | `watchlist.write` | Add, remove, copy, or move by stable item/league/category IDs. |
+| `get_watchlist_analytics` | `watchlist.analytics.read` | Return coverage and optional bounded historical portfolio values. |
+| `manage_price_alert` | `watchlist.write` | Create, update, enable, disable, or delete an alert rule. |
+| `get_price_alerts` | `watchlist.read` | Read alert events and filter unacknowledged events. |
+| `acknowledge_price_alert` | `watchlist.write` | Acknowledge selected alert event IDs. |
+| `compare_market_items` | `market.analytics.read` | Compare up to ten items with existing analytics and conversion services. |
+| `get_category_analytics` | `market.analytics.read` | Report category counts and observation coverage. |
+
+Watchlist mutations record client ID, transport, operation, related stable IDs, result, and error/validation detail in `watchlist_audit`. Price alert thresholds require a currency; converted comparisons require an available current conversion. Historical portfolio inputs include a maximum 366-day period and membership mode. See [watchlists](watchlists.md), [alerts](price-alerts.md), and [portfolio valuation](portfolio-valuation.md).
+
 ## Resources
 
 | URI | Contents |
@@ -36,4 +53,4 @@ Historical valuation conversion is available through an additional `convert_hist
 | `thoth://collection/status` | Recent safe collection status. |
 | `thoth://configuration/summary` | Nonsensitive product/mode/category summary. |
 
-`request_market_refresh` accepts a supported league, optional enabled category IDs, and an approval ID for an Ask-mode retry. It never accepts a URL, HTTP method or headers. Read permission groups and network policy are documented in [client permissions](client-permissions.md) and [network access policy](network-access-policy.md). Watchlist tools, arbitrary internet requests and trading remain out of scope. Internal SQL, raw errors, database paths and secrets are not returned.
+`request_market_refresh` accepts a supported league, optional enabled category IDs, and an approval ID for an Ask-mode retry. It never accepts a URL, HTTP method or headers. Read permission groups and network policy are documented in [client permissions](client-permissions.md) and [network access policy](network-access-policy.md). Arbitrary internet requests and trading remain out of scope. Watchlist operations are exposed through permission-checked MCP tools. Internal SQL, raw errors, database paths and secrets are not returned.

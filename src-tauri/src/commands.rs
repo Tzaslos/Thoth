@@ -35,6 +35,56 @@ pub struct Setting {
     value: String,
 }
 
+#[derive(Debug, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CompareMarketItemInput {
+    pub item_id: String,
+    pub league_id: String,
+    pub category_id: String,
+}
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MarketItemComparison {
+    pub valuation: Option<crate::conversion::ItemValuation>,
+    pub analytics: crate::analytics::ItemAnalytics,
+}
+
+#[tauri::command]
+pub async fn compare_market_items(
+    items: Vec<CompareMarketItemInput>,
+    currency_id: Option<String>,
+    state: State<'_, AppState>,
+) -> Result<Vec<MarketItemComparison>, CommandError> {
+    if items.is_empty() || items.len() > 10 {
+        return Err(command_error(AppError::InvalidSetting(
+            "select between one and ten market items".into(),
+        )));
+    }
+    let conversion = ConversionService::new(state.database.clone());
+    let analytics = AnalyticsService::new(state.database.clone());
+    let mut output = Vec::new();
+    for item in items {
+        let valuation = conversion
+            .current_valuation(
+                &item.item_id,
+                &item.league_id,
+                &item.category_id,
+                currency_id.as_deref(),
+            )
+            .await
+            .map_err(command_error)?;
+        let metrics = analytics
+            .item_analytics(&item.item_id, &item.league_id, &item.category_id, 30, 7)
+            .await
+            .map_err(command_error)?;
+        output.push(MarketItemComparison {
+            valuation,
+            analytics: metrics,
+        });
+    }
+    Ok(output)
+}
+
 fn command_error(error: AppError) -> CommandError {
     error.into()
 }
@@ -60,6 +110,279 @@ pub async fn get_settings(state: State<'_, AppState>) -> Result<Vec<Setting>, Co
         .into_iter()
         .map(|(key, value)| Setting { key, value })
         .collect())
+}
+
+#[tauri::command]
+pub async fn list_watchlists(
+    state: State<'_, AppState>,
+) -> Result<Vec<crate::watchlists::Watchlist>, CommandError> {
+    crate::watchlists::WatchlistService::new(state.database.clone())
+        .list(true)
+        .await
+        .map_err(command_error)
+}
+
+#[tauri::command]
+pub async fn get_watchlist_entries(
+    watchlist_id: String,
+    league_id: Option<String>,
+    currency_id: Option<String>,
+    include_removed: Option<bool>,
+    state: State<'_, AppState>,
+) -> Result<Vec<crate::watchlists::WatchlistEntry>, CommandError> {
+    crate::watchlists::WatchlistService::new(state.database.clone())
+        .entries(
+            &watchlist_id,
+            league_id.as_deref(),
+            currency_id.as_deref(),
+            include_removed.unwrap_or(false),
+        )
+        .await
+        .map_err(command_error)
+}
+
+#[tauri::command]
+pub async fn get_watchlist_portfolio_summary(
+    watchlist_id: String,
+    league_id: Option<String>,
+    currency_id: Option<String>,
+    state: State<'_, AppState>,
+) -> Result<crate::watchlists::PortfolioSummary, CommandError> {
+    crate::watchlists::WatchlistService::new(state.database.clone())
+        .current_analytics(&watchlist_id, league_id.as_deref(), currency_id.as_deref())
+        .await
+        .map_err(command_error)
+}
+
+#[tauri::command]
+pub async fn get_watchlist_historical_performance(
+    watchlist_id: String,
+    league_id: String,
+    currency_id: String,
+    from: i64,
+    to: i64,
+    membership_mode: String,
+    state: State<'_, AppState>,
+) -> Result<Vec<crate::watchlists::PortfolioHistoryPoint>, CommandError> {
+    crate::watchlists::WatchlistService::new(state.database.clone())
+        .historical_analytics(
+            &watchlist_id,
+            &league_id,
+            &currency_id,
+            from,
+            to,
+            &membership_mode,
+        )
+        .await
+        .map_err(command_error)
+}
+
+#[tauri::command]
+pub async fn create_watchlist(
+    name: String,
+    description: Option<String>,
+    preferred_currency_id: Option<String>,
+    notes: Option<String>,
+    state: State<'_, AppState>,
+) -> Result<String, CommandError> {
+    crate::watchlists::WatchlistService::new(state.database.clone())
+        .create(
+            &name,
+            description.as_deref(),
+            preferred_currency_id.as_deref(),
+            notes.as_deref(),
+            None,
+            "desktop",
+        )
+        .await
+        .map_err(command_error)
+}
+
+#[tauri::command]
+pub async fn update_watchlist(
+    watchlist_id: String,
+    name: Option<String>,
+    description: Option<String>,
+    preferred_currency_id: Option<String>,
+    notes: Option<String>,
+    archived: Option<bool>,
+    delete: Option<bool>,
+    state: State<'_, AppState>,
+) -> Result<(), CommandError> {
+    crate::watchlists::WatchlistService::new(state.database.clone())
+        .update(
+            &watchlist_id,
+            name.as_deref(),
+            description.as_deref(),
+            preferred_currency_id.as_deref(),
+            notes.as_deref(),
+            archived,
+            delete.unwrap_or(false),
+            None,
+            "desktop",
+        )
+        .await
+        .map_err(command_error)
+}
+
+#[tauri::command]
+pub async fn add_watchlist_item(
+    watchlist_id: String,
+    item_id: String,
+    league_id: String,
+    category_id: String,
+    notes: Option<String>,
+    target_price: Option<f64>,
+    target_currency_id: Option<String>,
+    target_percentage: Option<f64>,
+    state: State<'_, AppState>,
+) -> Result<String, CommandError> {
+    crate::watchlists::WatchlistService::new(state.database.clone())
+        .add_entry(
+            &watchlist_id,
+            &item_id,
+            &league_id,
+            &category_id,
+            notes.as_deref(),
+            target_price,
+            target_currency_id.as_deref(),
+            target_percentage,
+            None,
+            "desktop",
+        )
+        .await
+        .map_err(command_error)
+}
+
+#[tauri::command]
+pub async fn update_watchlist_entry(
+    entry_id: String,
+    notes: Option<String>,
+    target_price: Option<f64>,
+    target_currency_id: Option<String>,
+    enabled: Option<bool>,
+    remove: Option<bool>,
+    state: State<'_, AppState>,
+) -> Result<(), CommandError> {
+    crate::watchlists::WatchlistService::new(state.database.clone())
+        .edit_entry(
+            &entry_id,
+            notes.as_deref(),
+            target_price.map(Some),
+            target_currency_id.as_deref().map(Some),
+            enabled,
+            remove.unwrap_or(false),
+            None,
+            "desktop",
+        )
+        .await
+        .map_err(command_error)
+}
+
+#[tauri::command]
+pub async fn transfer_watchlist_item(
+    entry_id: String,
+    target_watchlist_id: String,
+    copy: Option<bool>,
+    state: State<'_, AppState>,
+) -> Result<String, CommandError> {
+    crate::watchlists::WatchlistService::new(state.database.clone())
+        .transfer_entry(
+            &entry_id,
+            &target_watchlist_id,
+            copy.unwrap_or(false),
+            None,
+            "desktop",
+        )
+        .await
+        .map_err(command_error)
+}
+
+#[tauri::command]
+pub async fn get_watchlist_alert_events(
+    watchlist_id: Option<String>,
+    unacknowledged_only: Option<bool>,
+    limit: Option<u32>,
+    state: State<'_, AppState>,
+) -> Result<Vec<crate::watchlists::AlertEvent>, CommandError> {
+    crate::watchlists::WatchlistService::new(state.database.clone())
+        .alert_events(
+            watchlist_id.as_deref(),
+            unacknowledged_only.unwrap_or(false),
+            limit.unwrap_or(100),
+        )
+        .await
+        .map_err(command_error)
+}
+
+#[tauri::command]
+pub async fn get_watchlist_alert_rules(
+    watchlist_id: Option<String>,
+    state: State<'_, AppState>,
+) -> Result<Vec<crate::watchlists::AlertRule>, CommandError> {
+    crate::watchlists::WatchlistService::new(state.database.clone())
+        .alert_rules(watchlist_id.as_deref())
+        .await
+        .map_err(command_error)
+}
+
+#[tauri::command]
+pub async fn update_watchlist_alert_rule(
+    rule_id: String,
+    enabled: Option<bool>,
+    delete: Option<bool>,
+    threshold_value: Option<f64>,
+    threshold_currency_id: Option<String>,
+    comparison_window_days: Option<u32>,
+    state: State<'_, AppState>,
+) -> Result<(), CommandError> {
+    crate::watchlists::WatchlistService::new(state.database.clone())
+        .update_rule(
+            &rule_id,
+            enabled,
+            delete.unwrap_or(false),
+            threshold_value,
+            threshold_currency_id.as_deref(),
+            comparison_window_days,
+            None,
+            "desktop",
+        )
+        .await
+        .map_err(command_error)
+}
+
+#[tauri::command]
+pub async fn acknowledge_watchlist_alerts(
+    event_ids: Vec<String>,
+    state: State<'_, AppState>,
+) -> Result<(), CommandError> {
+    crate::watchlists::WatchlistService::new(state.database.clone())
+        .acknowledge(&event_ids, None, "desktop")
+        .await
+        .map_err(command_error)
+}
+
+#[tauri::command]
+pub async fn create_watchlist_alert_rule(
+    entry_id: String,
+    rule_type: String,
+    threshold_value: f64,
+    threshold_currency_id: Option<String>,
+    comparison_window_days: Option<u32>,
+    state: State<'_, AppState>,
+) -> Result<String, CommandError> {
+    crate::watchlists::WatchlistService::new(state.database.clone())
+        .create_rule(
+            &entry_id,
+            &rule_type,
+            threshold_value,
+            threshold_currency_id.as_deref(),
+            comparison_window_days,
+            None,
+            "desktop",
+        )
+        .await
+        .map_err(command_error)
 }
 
 #[tauri::command]

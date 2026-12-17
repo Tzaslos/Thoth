@@ -4,7 +4,7 @@ Local-first market intelligence for Path of Exile 2. THOTH owns market collectio
 
 ## Project status
 
-Phase 06 dashboard and market browsing are implemented on `feature/phase-06-dashboard-explorer`, based on the approved Phase 05 merge. The minimum Rust version remains 1.88.0; `rmcp` remains pinned to 3.15.0.
+Phase 07 watchlists and analytics are implemented on `feature/phase-07-watchlists-analytics`, based on the accepted Phase 06 merge. The minimum Rust version remains 1.88.0; `rmcp` remains pinned to 3.15.0.
 
 ## Prerequisites
 
@@ -40,7 +40,9 @@ npm run tauri:build
 
 By default, application data is stored under Tauri's app data directory for the current user, normally `%APPDATA%\com.thoth.market-intelligence\thoth.sqlite3`. Set the machine-specific `THOTH_DATABASE_PATH` environment variable before launch to use another local path. The path displayed by the app's local workspace card is authoritative for the running installation. THOTH creates the parent directory and database on first launch.
 
-SQLx applies embedded, ordered SQL files in `src-tauri/migrations/` on startup and tracks completed migrations in `_sqlx_migrations`. Initialization is safe to repeat. Migration 0001 creates `app_settings`; migration 0002 adds source, league, category, current valuation, exchange-rate, collection-job, log, and HTTP-cache tables without changing existing settings. Database files and SQLite journals are excluded by `.gitignore`.
+SQLx applies embedded, ordered SQL files in `src-tauri/migrations/` on startup and tracks completed migrations in `_sqlx_migrations`. Initialization is safe to repeat. Migration 0001 creates `app_settings`; migration 0002 adds source, league, category, current valuation, exchange-rate, collection-job, log, and HTTP-cache tables without changing existing settings. Migration 0006 adds local watchlists, historical entry membership, price alerts, and mutation audit. Database files and SQLite journals are excluded by `.gitignore`.
+
+See [watchlists](docs/watchlists.md), [price alerts](docs/price-alerts.md), [watchlist analytics](docs/watchlist-analytics.md), and [portfolio valuation](docs/portfolio-valuation.md).
 
 ## Market collection
 

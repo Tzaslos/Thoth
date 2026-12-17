@@ -1,0 +1,29 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  font-family: Inter, ui-sans-serif, system-ui, sans-serif;
+  color: #e9ede8;
+  background: #101211;
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  font-optical-sizing: auto;
+}
+
+* { box-sizing: border-box; }
+body { margin: 0; min-width: 900px; min-height: 100vh; }
+button { font: inherit; cursor: pointer; }
+button:disabled { cursor: default; }
+
+.nav-selected {
+  background: linear-gradient(90deg, rgba(181, 201, 168, 0.12), rgba(181, 201, 168, 0.035));
+  box-shadow: inset 2px 0 #b5c9a8;
+}
+.surface-card { box-shadow: 0 8px 24px rgba(0, 0, 0, 0.08); }
+.empty-chart { background-image: linear-gradient(rgba(36, 42, 37, 0.15) 1px, transparent 1px); background-size: 100% 48px; mask-image: linear-gradient(to bottom, transparent, black 18%, black 82%, transparent); }
+.metric-card { transition: border-color 160ms ease, transform 160ms ease; }
+.metric-card:hover { border-color: #39433a; transform: translateY(-1px); }
+::selection { background: rgba(181, 201, 168, 0.28); }

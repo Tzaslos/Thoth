@@ -2,15 +2,17 @@
 
 Each phase is delivered on its own feature branch. Do not commit incomplete work to `main`. A phase is ready for user acceptance when its implementation, relevant automated checks, and a concise evidence summary are reviewable. Push and merge follow the user testing/approval gate in the specification.
 
-## Phase 00 — Documentation and architecture (current)
+## Phase 00 — Documentation and architecture (approved)
 
 **Deliverables:** This README, architecture, repository structure, dependency rationale, implementation plan, and change log. Record environment observations and unresolved decisions. No Phase 01 code scaffold in this phase.
 
-**Review gate:** User reviews and approves Phase 00. Identify any architecture changes in the change log before proceeding.
+**Review gate:** Approved by the user in the Phase 01 execution request.
 
 ## Phase 01 — Tauri foundation, Rust backend, SQLite
 
 Create npm-managed Tauri 2 + TypeScript foundation, shared Rust application library, local SQLite initialization, versioned migrations, typed command boundary, basic settings/configuration, and offline startup. Confirm Windows toolchain/build prerequisites and settle migration embedding/SQLx features. Verify desktop launch, schema initialization, repeatable migrations, and offline startup.
+
+**Implementation record:** Foundation files, one settings migration, navigation shell, commands, and automated tests have been created. Verification and interactive desktop launch status are recorded in the Phase 01 change log. Do not advance to Phase 02 until the user approves.
 
 ## Phase 02 — Market adapters and collection
 

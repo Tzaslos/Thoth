@@ -1,5 +1,6 @@
 [package]
 name = "thoth"
+default-run = "thoth"
 version = "0.1.0"
 description = "Local-first Path of Exile 2 market intelligence"
 authors = ["THOTH"]

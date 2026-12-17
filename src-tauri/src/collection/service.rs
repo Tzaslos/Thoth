@@ -396,6 +396,7 @@ impl CollectionService {
         };
         let rows = overview.observations.len() as i64;
         let reference_currency = overview.reference_currency.as_deref().unwrap_or("none");
+        let checked_at = metadata.collection_checked_at();
         self.database
             .persist_overview(job_id, &league, &category, &overview, metadata)
             .await
@@ -408,9 +409,10 @@ impl CollectionService {
                 "source_response",
                 "completed",
                 Some(&format!(
-                    "HTTP {}; cache={}; stored {rows} market items; reference currency={reference_currency}",
+                    "HTTP {}; cache={}; checked at {checked_at}; observed at {}; stored {rows} market items; reference currency={reference_currency}",
                     metadata.http_status,
-                    metadata.from_cache || metadata.not_modified
+                    metadata.from_cache || metadata.not_modified,
+                    overview.retrieved_at
                 )),
             )
             .await

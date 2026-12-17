@@ -6,14 +6,15 @@ import type { AnalyticsCurrencyCandidate, AnalyticsItemCandidate, CurrencyAnalyt
 const panel = "rounded-xl border border-line bg-panel";
 const stamp = (seconds: number) => new Date(seconds * 1000).toLocaleString();
 const formatted = (number: number | null | undefined, unit?: string | null) => number == null ? "—" : `${number.toLocaleString(undefined, { maximumFractionDigits: 3 })}${unit ? ` ${unit}` : ""}`;
-export default function AnalyticsPage() {
+export default function AnalyticsPage({ selectedLeague }: { selectedLeague: string }) {
   const [leagues, setLeagues] = useState<League[]>([]); const [categories, setCategories] = useState<MarketCategory[]>([]);
   const [league, setLeague] = useState(""); const [category, setCategory] = useState(""); const [kind, setKind] = useState<"stash" | "currency">("stash");
   const [search, setSearch] = useState(""); const [days, setDays] = useState(30); const [items, setItems] = useState<AnalyticsItemCandidate[]>([]); const [currencies, setCurrencies] = useState<AnalyticsCurrencyCandidate[]>([]);
   const [selected, setSelected] = useState(""); const [data, setData] = useState<ItemAnalytics | CurrencyAnalytics | null>(null); const [error, setError] = useState<string | null>(null); const [busy, setBusy] = useState(false);
   const currencyMode = kind === "currency";
   const availableCategories = useMemo(() => categories.filter((row) => row.collectionType === (currencyMode ? "exchange" : "stash")), [categories, currencyMode]);
-  useEffect(() => { void Promise.all([invoke<League[]>("get_leagues"), invoke<MarketCategory[]>("get_market_categories")]).then(([ls, cs]) => { setLeagues(ls); setCategories(cs); setLeague(ls[0]?.id ?? ""); }).catch((e: unknown) => setError(String(e))); }, []);
+  useEffect(() => { void Promise.all([invoke<League[]>("get_leagues"), invoke<MarketCategory[]>("get_market_categories")]).then(([ls, cs]) => { setLeagues(ls); setCategories(cs); }).catch((e: unknown) => setError(String(e))); }, []);
+  useEffect(() => { if (selectedLeague) setLeague(selectedLeague); }, [selectedLeague]);
   useEffect(() => { setCategory(availableCategories[0]?.id ?? ""); setSelected(""); setData(null); }, [kind, availableCategories]);
   useEffect(() => {
     if (!league || !category) return; let active = true;

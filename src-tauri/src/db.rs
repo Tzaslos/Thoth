@@ -516,7 +516,7 @@ impl Database {
         if let Some(value) = to {
             query = query.bind(value);
         }
-        let mut rows = query
+        let rows = query
             .bind(limit.clamp(1, 10_000) as i64)
             .bind(offset.min(1_000_000) as i64)
             .fetch_all(&self.pool)
@@ -550,7 +550,6 @@ impl Database {
                 },
             )
             .collect::<Vec<_>>();
-        rows.reverse();
         Ok(rows)
     }
 
@@ -612,7 +611,7 @@ impl Database {
         if let Some(value) = to {
             query = query.bind(value);
         }
-        let mut rows = query
+        let rows = query
             .bind(limit.clamp(1, 10_000) as i64)
             .bind(offset.min(1_000_000) as i64)
             .fetch_all(&self.pool)
@@ -656,7 +655,6 @@ impl Database {
                 },
             )
             .collect::<Vec<_>>();
-        rows.reverse();
         Ok(rows)
     }
 

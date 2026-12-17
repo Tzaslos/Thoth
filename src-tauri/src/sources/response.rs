@@ -62,3 +62,9 @@ pub struct SourceFetchMetadata {
     pub source_observed_at: i64,
     pub last_checked_at: i64,
 }
+
+impl SourceFetchMetadata {
+    pub fn collection_checked_at(self) -> i64 {
+        self.last_checked_at
+    }
+}

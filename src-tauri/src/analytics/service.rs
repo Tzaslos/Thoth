@@ -281,7 +281,9 @@ pub(super) fn calculate_currency(
     CurrencyAnalytics {
         currency_id: currency_id.to_owned(),
         currency_name: name,
-        latest_exchange_rate: latest.and_then(|r| r.exchange_rate),
+        latest_exchange_rate: latest
+            .and_then(|r| r.exchange_rate)
+            .filter(|rate| rate.is_finite() && *rate >= 0.0),
         latest_primary_value: latest.map(|r| r.primary_value),
         latest_volume_primary_value: latest.and_then(|r| r.volume_primary_value),
         latest_max_volume_currency: latest.and_then(|r| r.max_volume_currency.clone()),

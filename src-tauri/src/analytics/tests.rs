@@ -197,7 +197,7 @@ fn currency_without_any_valid_exchange_rates_is_unavailable_but_keeps_valuations
         result.volatility.status,
         AnalyticsStatus::UnavailableSourceData
     );
-    assert_eq!(result.latest_exchange_rate, Some(f64::INFINITY));
+    assert_eq!(result.latest_exchange_rate, None);
     assert_eq!(result.latest_primary_value, Some(0.04));
     assert_eq!(result.latest_volume_primary_value, Some(120.0));
 }

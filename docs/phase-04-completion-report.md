@@ -9,7 +9,7 @@ Branch: `feature/phase-04-mcp-conversion`
 Phase 03 merge to `main`: `0cec2f8`
 
 Phase 04 MSRV commit: `b53fe60`
-Phase 04 implementation commit: recorded after final verification below.
+Phase 04 implementation commit: `ba768d2` (`feat: implement MCP server and game currency conversion`)
 
 ## Scope delivered
 

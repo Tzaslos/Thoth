@@ -49,6 +49,11 @@ fn protocol_requests() -> Vec<serde_json::Value> {
             "tools/call",
             serde_json::json!({"name":"get_data_sources","arguments":{}}),
         ),
+        rpc(
+            7,
+            "resources/read",
+            serde_json::json!({"uri":"thoth://market/overview"}),
+        ),
     ]
 }
 
@@ -87,7 +92,7 @@ fn stdio_supports_initialization_tools_resources_and_keeps_stdout_protocol_only(
         .collect::<Vec<_>>();
     assert_eq!(
         responses.len(),
-        6,
+        7,
         "notifications must not receive responses"
     );
     let response = |id| {
@@ -109,6 +114,22 @@ fn stdio_supports_initialization_tools_resources_and_keeps_stdout_protocol_only(
         .iter()
         .any(|resource| resource["uri"] == "thoth://configuration/summary"));
     assert!(response(4).to_string().contains("local SQLite"));
+    let empty_market_resource: serde_json::Value = serde_json::from_str(
+        response(7)["result"]["contents"][0]["text"]
+            .as_str()
+            .expect("market overview resource text"),
+    )
+    .expect("market overview resource is JSON");
+    assert!(empty_market_resource["retrievedAt"].as_i64().is_some());
+    assert!(empty_market_resource["observationTimestamp"].is_null());
+    assert_eq!(
+        empty_market_resource["qualityStatus"],
+        "unavailableSourceData"
+    );
+    assert!(empty_market_resource["data"]["leagues"]
+        .as_array()
+        .unwrap()
+        .is_empty());
     assert!(response(5)["result"]["structuredContent"]["data"].is_array());
     assert!(response(6)["result"]["structuredContent"]["data"].is_object());
     assert!(String::from_utf8_lossy(&output.stderr).contains("listening") == false);

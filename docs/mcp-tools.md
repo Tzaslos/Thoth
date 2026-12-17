@@ -2,6 +2,8 @@
 
 All tools read locally collected data through the existing Rust services. Inputs are validated and bounded. Results include `sourceId`, `observationTimestamp`, and `qualityStatus` metadata, plus structured data. No tool accepts a URL, starts a refresh, or changes state.
 
+Resource responses distinguish `retrievedAt` (when THOTH generated the response), `observationTimestamp` (the latest saved underlying market observation), and `lastSuccessfulCollection` (collector status). Retrieval time never substitutes for market observation time; resources without market observations report `unavailableSourceData`.
+
 ## Tools
 
 | Tool | Purpose |

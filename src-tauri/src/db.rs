@@ -813,6 +813,30 @@ impl Database {
         Ok((items, rates))
     }
 
+    pub async fn latest_market_observation_timestamp(
+        &self,
+        league_id: Option<&str>,
+    ) -> Result<Option<i64>, AppError> {
+        Ok(sqlx::query_scalar::<_, Option<i64>>(
+            "SELECT MAX(observed_at) FROM (
+                SELECT MAX(source_observed_at) AS observed_at
+                FROM market_price_snapshots WHERE (?1 IS NULL OR league_id = ?1)
+                UNION ALL
+                SELECT MAX(source_observed_at) AS observed_at
+                FROM currency_rate_snapshots WHERE (?1 IS NULL OR league_id = ?1)
+                UNION ALL
+                SELECT MAX(CAST(strftime('%s', observed_at) AS INTEGER)) AS observed_at
+                FROM current_market_prices WHERE (?1 IS NULL OR league_id = ?1)
+                UNION ALL
+                SELECT MAX(CAST(strftime('%s', observed_at) AS INTEGER)) AS observed_at
+                FROM currency_rates WHERE (?1 IS NULL OR league_id = ?1)
+            )",
+        )
+        .bind(league_id)
+        .fetch_one(&self.pool)
+        .await?)
+    }
+
     pub async fn currency_reference_for_price(
         &self,
         league_id: &str,

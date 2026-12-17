@@ -1,5 +1,11 @@
 # Change log
 
+## 2026-12-17 — MCP resource observation timestamps
+
+- Requirement: Distinguish resource retrieval time from the underlying market observation, keep last successful collection separate, and avoid reporting empty or configuration-only data as fresh market data.
+- Change: MCP resources now return `retrievedAt`, actual `observationTimestamp`, `lastSuccessfulCollection`, and a quality status derived only from the underlying market observation. Market overview uses saved current/snapshot timestamps; resources without market observations report unavailable source data.
+- Verification: Added stale-observation, empty-dataset, configuration-resource, and empty MCP market-overview regressions. Rust all-target tests passed (42 total).
+
 ## 2026-12-17 — Tauri JavaScript/Rust version alignment
 
 - Requirement: Resolve the Tauri version warning while keeping the Rust 2.11 line, Phase 04 functionality, and npm as the package manager.

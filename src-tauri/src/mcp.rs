@@ -626,50 +626,118 @@ impl ServerHandler for McpServer {
         request: ReadResourceRequestParams,
         _context: RequestContext<rmcp::RoleServer>,
     ) -> Result<ReadResourceResponse, McpError> {
-        let data = match request.uri.as_str() {
-            "thoth://leagues" => serde_json::to_value(self.database.leagues(false).await.map_err(database_error)?),
-            "thoth://market/categories" => serde_json::to_value(self.database.market_categories(false).await.map_err(database_error)?),
+        let (data, observation_timestamp) = match request.uri.as_str() {
+            "thoth://leagues" => (
+                serde_json::to_value(self.database.leagues(false).await.map_err(database_error)?),
+                None,
+            ),
+            "thoth://market/categories" => (
+                serde_json::to_value(
+                    self.database
+                        .market_categories(false)
+                        .await
+                        .map_err(database_error)?,
+                ),
+                None,
+            ),
             "thoth://sources" => {
-                let health = self.database.source_health().await.map_err(database_error)?;
-                let categories = self.database.market_categories(false).await.map_err(database_error)?;
-                Ok(json!({"sourceId": health.source_id, "name": health.name, "enabled": health.enabled, "healthStatus": health.health_status, "lastSuccessfulCollection": health.last_successful_collection, "categories": categories, "observedAt": now_seconds()}))
+                let health = self
+                    .database
+                    .source_health()
+                    .await
+                    .map_err(database_error)?;
+                let categories = self
+                    .database
+                    .market_categories(false)
+                    .await
+                    .map_err(database_error)?;
+                let observation = self
+                    .database
+                    .latest_market_observation_timestamp(None)
+                    .await
+                    .map_err(database_error)?;
+                (
+                    Ok(
+                        json!({"sourceId": health.source_id, "name": health.name, "enabled": health.enabled, "healthStatus": health.health_status, "categories": categories}),
+                    ),
+                    observation,
+                )
             }
-            "thoth://collection/status" => serde_json::to_value(safe_collection_status(self.database.collection_status().await.map_err(database_error)?)),
+            "thoth://collection/status" => (
+                serde_json::to_value(safe_collection_status(
+                    self.database
+                        .collection_status()
+                        .await
+                        .map_err(database_error)?,
+                )),
+                self.database
+                    .latest_market_observation_timestamp(None)
+                    .await
+                    .map_err(database_error)?,
+            ),
             "thoth://market/overview" => {
                 let leagues = self.database.leagues(true).await.map_err(database_error)?;
                 let mut summaries = Vec::new();
+                let mut latest_observation = None;
                 for league in leagues {
-                    let (items, rates) = self.database.market_summary_counts(&league.id).await.map_err(database_error)?;
-                    let health = self.database.source_health().await.map_err(database_error)?;
-                    summaries.push(json!({"league": league, "collectedItemCount": items, "availableCurrencyRateCount": rates, "lastSuccessfulCollection": health.last_successful_collection}));
+                    let (items, rates) = self
+                        .database
+                        .market_summary_counts(&league.id)
+                        .await
+                        .map_err(database_error)?;
+                    let health = self
+                        .database
+                        .source_health()
+                        .await
+                        .map_err(database_error)?;
+                    let league_observation = self
+                        .database
+                        .latest_market_observation_timestamp(Some(&league.id))
+                        .await
+                        .map_err(database_error)?;
+                    if let Some(observed) = league_observation {
+                        latest_observation = Some(
+                            latest_observation
+                                .map_or(observed, |current: i64| current.max(observed)),
+                        );
+                    }
+                    summaries.push(json!({"league": league, "collectedItemCount": items, "availableCurrencyRateCount": rates, "lastSuccessfulCollection": health.last_successful_collection, "latestMarketObservation": league_observation}));
                 }
-                Ok(json!({"sourceId": "poe_ninja", "observedAt": now_seconds(), "leagues": summaries}))
+                (
+                    Ok(json!({"sourceId": "poe_ninja", "leagues": summaries})),
+                    latest_observation,
+                )
             }
             "thoth://configuration/summary" => {
-                let categories = self.database.market_categories(false).await.map_err(database_error)?;
-                Ok(json!({"application": "THOTH", "version": env!("CARGO_PKG_VERSION"), "database": "local SQLite", "mcpMode": "read-only", "supportedCategoryCount": categories.len(), "observedAt": now_seconds()}))
+                let categories = self
+                    .database
+                    .market_categories(false)
+                    .await
+                    .map_err(database_error)?;
+                (
+                    Ok(
+                        json!({"application": "THOTH", "version": env!("CARGO_PKG_VERSION"), "database": "local SQLite", "mcpMode": "read-only", "supportedCategoryCount": categories.len()}),
+                    ),
+                    None,
+                )
             }
             _ => return Err(McpError::resource_not_found(request.uri, None)),
-        }.map_err(|_| McpError::internal_error("Unable to serialize local resource data", None))?;
+        };
+        let data = data.map_err(|_| {
+            McpError::internal_error("Unable to serialize local resource data", None)
+        })?;
         let health = self
             .database
             .source_health()
             .await
             .map_err(database_error)?;
-        let source_observed = health
-            .last_successful_collection
-            .as_deref()
-            .and_then(parse_timestamp);
-        let observed = data
-            .get("observedAt")
-            .and_then(Value::as_i64)
-            .or(source_observed);
-        let resource = json!({
-            "sourceId": health.source_id,
-            "observationTimestamp": observed,
-            "qualityStatus": freshness_status(observed),
-            "data": data,
-        });
+        let resource = resource_metadata(
+            health.source_id,
+            data,
+            now_seconds(),
+            observation_timestamp,
+            health.last_successful_collection,
+        );
         let contents = serde_json::to_string(&resource).map_err(|_| {
             McpError::internal_error("Unable to serialize local resource data", None)
         })?;
@@ -744,6 +812,26 @@ fn output(
         observation_timestamp: observed_at,
         quality_status: quality_status.into(),
         data,
+    })
+}
+
+fn resource_metadata(
+    source_id: String,
+    data: Value,
+    retrieved_at: i64,
+    observation_timestamp: Option<i64>,
+    last_successful_collection: Option<String>,
+) -> Value {
+    let quality_status = observation_timestamp
+        .map(|observed_at| freshness_status(Some(observed_at)))
+        .unwrap_or("unavailableSourceData");
+    json!({
+        "sourceId": source_id,
+        "retrievedAt": retrieved_at,
+        "observationTimestamp": observation_timestamp,
+        "lastSuccessfulCollection": last_successful_collection,
+        "qualityStatus": quality_status,
+        "data": data,
     })
 }
 
@@ -830,6 +918,61 @@ fn safe_collection_status(status: CollectionStatus) -> Value {
         "jobs": safe_jobs,
         "recentLogs": safe_logs,
     })
+}
+
+#[cfg(test)]
+mod resource_timestamp_tests {
+    use super::resource_metadata;
+    use serde_json::json;
+
+    #[test]
+    fn recent_retrieval_does_not_make_old_market_observations_fresh() {
+        let retrieved_at = super::now_seconds();
+        let old_observation = retrieved_at - 86_401;
+        let resource = resource_metadata(
+            "poe_ninja".into(),
+            json!({"leagues":[{"collectedItemCount":12}]}),
+            retrieved_at,
+            Some(old_observation),
+            Some("2033-05-17T00:00:00Z".into()),
+        );
+
+        assert_eq!(resource["retrievedAt"], retrieved_at);
+        assert_eq!(resource["observationTimestamp"], old_observation);
+        assert_eq!(resource["qualityStatus"], "stale");
+        assert_eq!(resource["lastSuccessfulCollection"], "2033-05-17T00:00:00Z");
+    }
+
+    #[test]
+    fn empty_market_dataset_is_unavailable_even_when_retrieved_just_now() {
+        let retrieved_at = super::now_seconds();
+        let resource = resource_metadata(
+            "poe_ninja".into(),
+            json!({"leagues":[]}),
+            retrieved_at,
+            None,
+            Some("2033-05-18T03:33:20Z".into()),
+        );
+
+        assert_eq!(resource["qualityStatus"], "unavailableSourceData");
+        assert!(resource["observationTimestamp"].is_null());
+    }
+
+    #[test]
+    fn configuration_resource_does_not_claim_market_freshness() {
+        let retrieved_at = super::now_seconds();
+        let resource = resource_metadata(
+            "poe_ninja".into(),
+            json!({"application":"THOTH","supportedCategoryCount":24}),
+            retrieved_at,
+            None,
+            Some("2033-05-18T03:33:20Z".into()),
+        );
+
+        assert_eq!(resource["retrievedAt"], retrieved_at);
+        assert_eq!(resource["qualityStatus"], "unavailableSourceData");
+        assert!(resource["observationTimestamp"].is_null());
+    }
 }
 
 fn now_seconds() -> i64 {

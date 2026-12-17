@@ -67,3 +67,7 @@ The feature branch is pushed to `origin`. Final implementation SHA and clean sta
 ## Follow-up: Tauri npm/Rust version alignment
 
 The npm API dependency now uses `~2.11.1` and the CLI uses `~2.11.5`, matching the Rust `tauri` 2.11.6 minor line while keeping patch-level updates constrained to 2.11. `npm ci` completed with zero reported vulnerabilities. Frontend tests (6), frontend production build, and Rust all-target tests (39) passed. `npm run tauri dev` compiled and launched the desktop window without printing the Tauri version mismatch warning. The Rust toolchain and `rmcp = 3.15.0` remain unchanged.
+
+## Follow-up: MCP resource observation timestamps
+
+Resource envelopes now distinguish response `retrievedAt`, latest saved market `observationTimestamp`, and collector `lastSuccessfulCollection`. Configuration and resources without saved market observations return `unavailableSourceData`; reading an old observation no longer makes it fresh. Regression tests cover stale observations, empty data, configuration resources, and an empty market-overview read. The final Rust all-target suite passed **42 tests** (40 library tests and 2 MCP transport integration tests).

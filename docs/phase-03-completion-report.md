@@ -23,6 +23,10 @@
 - `npm ci`: completed; npm reported **0 vulnerabilities**.
 - Phase 02 migration-upgrade test verifies current valuation preservation and timestamp repair from cache without backfilling history. Cache/304 tests verify source timestamps and snapshot uniqueness. Retention tests verify confirmation and current-value preservation.
 
+### Currency quality correction
+
+Currency data-quality counts and latest-observation/freshness timestamps use only finite, non-negative exchange rates. No valid rates yields `unavailableSourceData`; stale valid rates remain stale even when a newer row has no rate; fresh data with fewer than two valid rates is insufficient. Volatility freshness follows the latest valid exchange-rate observation. Primary and volume valuations continue to come from their own stored fields. Regression coverage includes a missing latest rate after a valid rate, no valid rates, and a missing newer record after a stale valid rate.
+
 ## Limitations
 
 - Historical series start with observations collected after migration. Phase 02 retained current values, not a reconstructable price history.

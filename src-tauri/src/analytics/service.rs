@@ -227,6 +227,14 @@ pub(super) fn calculate_currency(
         .collect::<Vec<_>>();
     observations.sort_by_key(|point| point.0);
     let latest_point = observations.last().copied();
+    let latest_valid_record = latest_point.and_then(|(observed_at, _)| {
+        records.iter().find(|row| {
+            row.source_observed_at == observed_at
+                && row
+                    .exchange_rate
+                    .is_some_and(|rate| rate.is_finite() && rate >= 0.0)
+        })
+    });
     let previous = observations.iter().rev().nth(1).copied();
     let avg = rolling_averages(&observations, rolling_average_days);
     let chart_cutoff =
@@ -247,23 +255,26 @@ pub(super) fn calculate_currency(
             average_30_day: avg[index],
         })
         .collect::<Vec<_>>();
-    let latest_at = latest.map(|row| row.source_observed_at);
+    let latest_valid_observation_at = latest_point.map(|(observed_at, _)| observed_at);
     let (status, count, window_start, source_id, category_id) = quality_fields(
-        records.len(),
-        latest_at,
+        observations.len(),
+        latest_valid_observation_at,
         observations.first().map(|p| p.0),
-        latest.map(|r| r.source_id.as_str()),
-        latest.map(|r| r.category_id.as_str()),
+        latest_valid_record.map(|r| r.source_id.as_str()),
+        latest_valid_record.map(|r| r.category_id.as_str()),
         now,
     );
     let data_quality = DataQuality {
         source_id: source_id.map(str::to_owned),
-        league_id: latest.map(|r| r.league_id.clone()).unwrap_or_default(),
+        league_id: latest_valid_record
+            .or(latest)
+            .map(|r| r.league_id.clone())
+            .unwrap_or_default(),
         category_id: category_id.map(str::to_owned),
-        latest_observation_at: latest_at,
+        latest_observation_at: latest_valid_observation_at,
         observation_count: count,
         measurement_window_start: window_start,
-        measurement_window_end: latest_at,
+        measurement_window_end: latest_valid_observation_at,
         status,
     };
     let current_change = change(latest_point.map(|p| p.1), previous.map(|p| p.1));
@@ -284,7 +295,7 @@ pub(super) fn calculate_currency(
             rolling_average_days,
             "observation-sample exchange-rate average",
         ),
-        volatility: volatility_metric(&observations, 30, now, latest_at),
+        volatility: volatility_metric(&observations, 30, now, latest_valid_observation_at),
         data_quality,
         history,
     }

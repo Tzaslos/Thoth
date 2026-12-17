@@ -147,7 +147,7 @@ fn currency_exchange_analytics_do_not_substitute_primary_valuation_for_ratio() {
 }
 
 #[test]
-fn currency_history_without_a_valid_ratio_reports_insufficient_data() {
+fn currency_history_without_a_valid_ratio_reports_unavailable_source_data() {
     let now = now();
     let records = vec![currency(now, None, 0.04)];
     let result = calculate_currency("chaos", &records, 30, 7, now);
@@ -155,7 +155,66 @@ fn currency_history_without_a_valid_ratio_reports_insufficient_data() {
     assert_eq!(result.latest_exchange_rate, None);
     assert_eq!(
         result.data_quality.status,
-        AnalyticsStatus::InsufficientObservations
+        AnalyticsStatus::UnavailableSourceData
     );
     assert!(result.history.is_empty());
+}
+
+#[test]
+fn currency_quality_counts_only_valid_exchange_rate_observations() {
+    let now = now();
+    let records = vec![
+        currency(now - DAY, Some(20.0), 0.05),
+        currency(now, None, 0.04),
+    ];
+    let result = calculate_currency("chaos", &records, 30, 7, now);
+    assert_eq!(result.data_quality.observation_count, 1);
+    assert_eq!(result.data_quality.latest_observation_at, Some(now - DAY));
+    assert_eq!(
+        result.data_quality.status,
+        AnalyticsStatus::InsufficientObservations
+    );
+    assert_eq!(result.latest_exchange_rate, None);
+    assert_eq!(result.latest_primary_value, Some(0.04));
+    assert_eq!(result.latest_volume_primary_value, Some(120.0));
+}
+
+#[test]
+fn currency_without_any_valid_exchange_rates_is_unavailable_but_keeps_valuations() {
+    let now = now();
+    let records = vec![
+        currency(now - DAY, None, 0.05),
+        currency(now, Some(f64::INFINITY), 0.04),
+    ];
+    let result = calculate_currency("chaos", &records, 30, 7, now);
+    assert_eq!(result.data_quality.observation_count, 0);
+    assert_eq!(result.data_quality.latest_observation_at, None);
+    assert_eq!(
+        result.data_quality.status,
+        AnalyticsStatus::UnavailableSourceData
+    );
+    assert_eq!(
+        result.volatility.status,
+        AnalyticsStatus::UnavailableSourceData
+    );
+    assert_eq!(result.latest_exchange_rate, Some(f64::INFINITY));
+    assert_eq!(result.latest_primary_value, Some(0.04));
+    assert_eq!(result.latest_volume_primary_value, Some(120.0));
+}
+
+#[test]
+fn stale_latest_valid_currency_rate_is_not_made_fresh_by_a_newer_missing_rate() {
+    let now = now();
+    let stale_at = now - 2 * DAY;
+    let records = vec![
+        currency(stale_at, Some(20.0), 0.05),
+        currency(now, None, 0.04),
+    ];
+    let result = calculate_currency("chaos", &records, 30, 7, now);
+    assert_eq!(result.data_quality.observation_count, 1);
+    assert_eq!(result.data_quality.latest_observation_at, Some(stale_at));
+    assert_eq!(result.data_quality.status, AnalyticsStatus::Stale);
+    assert_eq!(result.volatility.status, AnalyticsStatus::Stale);
+    assert_eq!(result.latest_primary_value, Some(0.04));
+    assert_eq!(result.latest_volume_primary_value, Some(120.0));
 }

@@ -3,9 +3,13 @@ mod app;
 mod collection;
 mod commands;
 pub mod config;
+mod conversion;
 mod db;
 mod error;
+mod mcp;
 mod sources;
+
+pub use mcp::McpMode;
 
 #[cfg(test)]
 mod db_tests;
@@ -81,7 +85,11 @@ pub fn run() {
             commands::get_price_history,
             commands::get_currency_history,
             commands::get_retention_preview,
-            commands::execute_historical_cleanup
+            commands::execute_historical_cleanup,
+            commands::search_valuation_items,
+            commands::get_supported_currencies,
+            commands::get_item_valuation,
+            commands::get_historical_valuations
         ])
         .build(tauri::generate_context!())
         .expect("THOTH desktop runtime failed to initialize");
@@ -97,6 +105,21 @@ pub enum ServiceMode {
     Scheduled,
     Once,
     LiveCheck,
+}
+
+pub async fn run_mcp(mode: McpMode) -> Result<(), Box<dyn std::error::Error>> {
+    let database_path = config::independent_database_path()?;
+    let parent = database_path
+        .parent()
+        .ok_or("database path must have a parent directory")?;
+    std::fs::create_dir_all(parent)?;
+    let database = db::Database::connect(&database_path).await?;
+    let log_level = database
+        .setting("log_level")
+        .await?
+        .unwrap_or_else(|| "info".into());
+    init_stderr_logging(&log_level);
+    mcp::serve(database, mode).await
 }
 
 pub async fn run_service(mode: ServiceMode) -> Result<(), Box<dyn std::error::Error>> {
@@ -156,5 +179,15 @@ fn init_logging(level: &str) {
     let _ = tracing_subscriber::fmt()
         .with_env_filter(filter)
         .with_target(false)
+        .try_init();
+}
+
+fn init_stderr_logging(level: &str) {
+    let configured = EnvFilter::try_new(level).unwrap_or_else(|_| EnvFilter::new("info"));
+    let filter = EnvFilter::try_from_default_env().unwrap_or(configured);
+    let _ = tracing_subscriber::fmt()
+        .with_env_filter(filter)
+        .with_target(false)
+        .with_writer(std::io::stderr)
         .try_init();
 }

@@ -75,10 +75,9 @@ pub fn run() {
         ])
         .build(tauri::generate_context!())
         .expect("THOTH desktop runtime failed to initialize");
-    let collector = app.state::<app::AppState>().collector.clone();
-    app.run(move |_handle, event| {
+    app.run(|handle, event| {
         if matches!(event, RunEvent::Exit) {
-            collector.cancel_all();
+            handle.state::<app::AppState>().collector.cancel_all();
         }
     });
 }

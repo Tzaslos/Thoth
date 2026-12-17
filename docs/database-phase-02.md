@@ -2,6 +2,8 @@
 
 Migration `0002_market_collection.sql` extends the Phase 01 SQLite database and leaves `app_settings` rows intact. SQLx runs it on startup. A migration test constructs a Phase 01-only database, adds custom settings, opens it through the current migrator, and verifies both retention and new tables.
 
+`.gitattributes` keeps migration SQL in LF form on Windows because SQLx validates applied migration checksums against file bytes. This preserves existing database checksums across Windows checkouts.
+
 New structures:
 
 - `data_sources`: source enablement, base URL, health and attempt/success timestamps.

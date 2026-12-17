@@ -5,7 +5,7 @@ use thiserror::Error;
 pub enum AppError {
     #[error("Database operation failed")]
     Database(#[from] sqlx::Error),
-    #[error("Database migration failed")]
+    #[error("Database migration failed: {0}")]
     Migration(#[from] sqlx::migrate::MigrateError),
     #[error("Market source request failed")]
     Source(#[from] crate::sources::SourceError),

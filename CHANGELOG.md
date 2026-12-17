@@ -11,6 +11,13 @@ Changes to approved requirements and architecture are recorded here with the ori
 - Verification: 22 Rust tests passed; 3 frontend tests passed; `npm ci` completed with zero reported vulnerabilities; TypeScript/Vite production build passed; Rust all-target check and optimized release build passed. The controlled live check on 2026-12-17 returned league `Conquerors of Wraeclast`, HTTP 200 and 53 Currency lines/rates, and HTTP 200 and 178 UniqueWeapons items. A temporary database was removed after the check.
 - Runtime note: request timeout, retry limit, and User-Agent contact are used when the source client starts; restart the process to apply changes to those values. Schedule and selection settings are reloaded by the collector.
 
+## 2026-12-17 — Windows desktop startup fixes
+
+- Requirement: Start the Tauri desktop reliably with the additional `thoth-service` Cargo binary and preserve existing Phase 01 database migrations on Windows.
+- Change: Set `default-run = "thoth"`, cancel collection through managed state from Tauri's run callback, pin migration SQL to LF with `.gitattributes`, and retain migration causes in startup errors.
+- Reason: Resolve Cargo binary ambiguity, avoid accessing Tauri state before `setup` manages it, and prevent CRLF checkout conversion from changing SQLx migration checksums.
+- Verification: `npm run tauri dev` reached `target/debug/thoth.exe` without a startup panic. The existing database reports both migrations successful with 10 settings and 24 categories. All 22 Rust tests pass.
+
 ## 2026-12-17 — Phase 00 baseline
 
 - Requirement: Establish project documentation and architecture before implementation.

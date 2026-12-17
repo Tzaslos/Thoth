@@ -1,23 +1,17 @@
 import { useEffect, useState } from "react";
 import {
   Activity,
-  ArrowDownRight,
-  ArrowUpRight,
   ChartNoAxesCombined,
   ChevronDown,
   CircleHelp,
-  Coins,
   Command,
-  Database,
   Gem,
   LayoutDashboard,
-  LoaderCircle,
   LockKeyhole,
   GlobeLock,
   Search,
   Settings2,
   ShieldCheck,
-  SlidersHorizontal,
   Sparkles,
   Star,
   WifiOff,
@@ -27,6 +21,8 @@ import { Component, type ErrorInfo, type ReactNode } from "react";
 import CollectionPage from "../features/collection/CollectionPage";
 import CollectionSettings from "../features/collection/CollectionSettings";
 import AnalyticsPage from "../features/analytics/AnalyticsPage";
+import OverviewPage from "../features/dashboard/OverviewPage";
+import MarketExplorerPage from "../features/market-explorer/MarketExplorerPage";
 import RetentionSettings from "../features/analytics/RetentionSettings";
 import ValuationPage from "../features/valuation/ValuationPage";
 import SecurityPage from "../features/security/SecurityPage";
@@ -67,12 +63,16 @@ function App() {
 
 function AppShell() {
   const [activePage, setActivePage] = useState("Overview");
+  const [marketExplorerOpened, setMarketExplorerOpened] = useState(false);
   const [appInfo, setAppInfo] = useState<AppInfo | null>(null);
   const [settings, setSettings] = useState<Setting[]>([]);
   const [settingsReady, setSettingsReady] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [leagues, setLeagues] = useState<{ id: string; name: string; active: boolean }[]>([]);
   const [selectedLeague, setSelectedLeague] = useState("");
+  const [marketFocus, setMarketFocus] = useState<{ itemId: string; categoryId: string } | null>(null);
+
+  useEffect(() => { if (activePage === "Market explorer") setMarketExplorerOpened(true); }, [activePage]);
 
   useEffect(() => {
     let mounted = true;
@@ -179,20 +179,23 @@ function AppShell() {
 
         <div className="mx-auto max-w-[1440px] px-9 pb-12 pt-9">
           {activePage === "Overview" ? (
-            <Overview appInfo={appInfo} ready={settingsReady} error={error} onCollection={() => setActivePage("Collection")} />
+            <OverviewPage selectedLeague={selectedLeague} onCollection={() => setActivePage("Collection")} onExplorer={() => setActivePage("Market explorer")} onOpenItem={(itemId, categoryId) => { setMarketFocus({ itemId, categoryId }); setActivePage("Market explorer"); }} />
           ) : activePage === "Settings" && settingsReady ? (
             <SettingsPage appInfo={appInfo} settings={settings} error={error} onSave={saveSetting} />
           ) : activePage === "Analytics" ? (
-            <AnalyticsPage selectedLeague={selectedLeague} />
+            <AnalyticsPage selectedLeague={selectedLeague} initialItemId={marketFocus?.itemId} initialCategoryId={marketFocus?.categoryId} />
           ) : activePage === "Valuation" ? (
-            <ValuationPage selectedLeague={selectedLeague} preferredCurrency={settings.find((setting) => setting.key === "preferred_display_currency")?.value ?? ""} onSave={saveSetting} />
+            <ValuationPage selectedLeague={selectedLeague} preferredCurrency={settings.find((setting) => setting.key === "preferred_display_currency")?.value ?? ""} onSave={saveSetting} initialItemId={marketFocus?.itemId} initialCategoryId={marketFocus?.categoryId} />
           ) : activePage === "Collection" ? (
             <CollectionPage />
           ) : activePage === "MCP Management" || activePage === "Permissions and Network Access" ? (
             <SecurityPage section={activePage === "MCP Management" ? "clients" : "network"} />
-          ) : (
+          ) : activePage === "Market explorer" ? null : (
             <EmptyPage title={activePage} onBack={() => setActivePage("Overview")} />
           )}
+          <div className={activePage === "Market explorer" ? "" : "hidden"}>
+            {marketExplorerOpened && <MarketExplorerPage selectedLeague={selectedLeague} preferredCurrency={settings.find((setting) => setting.key === "preferred_display_currency")?.value ?? ""} focusItem={marketFocus} onAnalytics={(itemId, categoryId) => { setMarketFocus({ itemId, categoryId }); setActivePage("Analytics"); }} onValuation={(itemId, categoryId) => { setMarketFocus({ itemId, categoryId }); setActivePage("Valuation"); }} />}
+          </div>
         </div>
       </main>
     </div>
@@ -264,72 +267,6 @@ function SettingsPage({
       </section>
     </div>
   );
-}
-
-function Overview({ appInfo, ready, error, onCollection }: { appInfo: AppInfo | null; ready: boolean; error: string | null; onCollection: () => void }) {
-  if (!ready) {
-    return <div className="flex min-h-[60vh] items-center justify-center gap-3 text-sm text-muted"><LoaderCircle size={18} className="animate-spin text-moss" />Opening local workspace…</div>;
-  }
-  if (error) {
-    return <div role="alert" className="mx-auto mt-16 max-w-lg rounded-xl border border-rose-900/60 bg-rose-950/20 p-6"><div className="flex items-center gap-2 text-sm font-medium text-rose-200"><Database size={16} /> Local database unavailable</div><p className="mb-0 mt-2 text-xs leading-relaxed text-rose-200/70">{error}</p></div>;
-  }
-
-  return (
-    <>
-      <div className="flex flex-wrap items-end justify-between gap-4">
-        <div>
-          <div className="mb-2 flex items-center gap-2 text-[10px] uppercase tracking-[0.16em] text-[#79837c]"><span className="h-px w-5 bg-moss/70" />Market workspace</div>
-          <h1 className="m-0 text-[28px] font-medium tracking-[-0.035em] text-paper">Good to have you back.</h1>
-          <p className="mb-0 mt-2 text-[12px] text-muted">Your local market workspace is ready when you are.</p>
-        </div>
-        <button type="button" onClick={onCollection} className="flex h-9 items-center gap-2 rounded-lg border border-line bg-[#1a1e1b] px-3 text-[11px] text-[#aab5ab] hover:border-[#465047]"><Activity size={13} />Collection status</button>
-      </div>
-
-      <div className="mt-8 grid grid-cols-4 gap-3">
-        <MetricCard label="Market coverage" value="—" detail="Waiting for first collection" icon={Gem} />
-        <MetricCard label="Currency rates" value="—" detail="No league data yet" icon={Coins} />
-        <MetricCard label="Tracked assets" value="0" detail="No watchlists created" icon={Star} />
-        <MetricCard label="Data freshness" value="—" detail="Collector not configured" icon={Activity} />
-      </div>
-
-      <div className="mt-5 grid grid-cols-[1.55fr_1fr] gap-3">
-        <section className="surface-card min-h-[330px] rounded-xl border border-line bg-panel">
-          <div className="flex items-center justify-between border-b border-line px-5 py-4">
-            <div><h2 className="m-0 text-[12px] font-medium text-[#d7ddd8]">Market activity</h2><p className="mb-0 mt-1 text-[10px] text-muted">Price movement across the selected league</p></div>
-            <button type="button" disabled className="flex items-center gap-1.5 rounded-md border border-line px-2 py-1.5 text-[9px] text-muted"><SlidersHorizontal size={11} />7 days<ChevronDown size={10} /></button>
-          </div>
-          <div className="empty-chart flex min-h-[268px] flex-col items-center justify-center px-8 text-center">
-            <div className="chart-mark mb-4 grid h-10 w-10 place-items-center rounded-xl border border-line bg-[#1d221e] text-[#86917f]"><ChartNoAxesCombined size={18} strokeWidth={1.6} /></div>
-            <div className="text-[12px] font-medium text-[#c1c9c2]">Your market history starts here</div>
-            <p className="mb-0 mt-1.5 max-w-[290px] text-[10px] leading-relaxed text-[#737c75]">Once THOTH collects its first market snapshot, price movements will appear in this space.</p>
-          </div>
-        </section>
-        <section className="surface-card rounded-xl border border-line bg-panel">
-          <div className="flex items-center justify-between border-b border-line px-5 py-4"><div><h2 className="m-0 text-[12px] font-medium text-[#d7ddd8]">Recent movers</h2><p className="mb-0 mt-1 text-[10px] text-muted">Largest changes in your market</p></div><button type="button" disabled className="text-[10px] text-[#89968a]">View all</button></div>
-          <div className="flex min-h-[268px] flex-col items-center justify-center px-6 text-center"><div className="mb-3 grid h-9 w-9 place-items-center rounded-full border border-line text-[#778179]"><Search size={15} /></div><div className="text-[11px] text-[#b3bcb5]">No price movements yet</div><p className="mb-0 mt-1 text-[10px] text-[#737c75]">New listings and changes will show here after collection.</p></div>
-        </section>
-      </div>
-
-      <div className="mt-5 grid grid-cols-[1fr_1fr] gap-3">
-        <section className="surface-card rounded-xl border border-line bg-panel">
-          <div className="flex items-center justify-between border-b border-line px-5 py-4"><div><h2 className="m-0 text-[12px] font-medium text-[#d7ddd8]">Watchlists</h2><p className="mb-0 mt-1 text-[10px] text-muted">Keep an eye on items that matter</p></div><Star size={14} className="text-[#7e897f]" /></div>
-          <div className="flex min-h-[116px] items-center gap-3 px-5"><div className="grid h-8 w-8 place-items-center rounded-lg bg-[#202520] text-[#9ca995]"><Star size={14} /></div><div><div className="text-[11px] text-[#c1c9c2]">Your watchlists will live here</div><div className="mt-1 text-[10px] text-[#737c75]">Track prices and follow changes over time.</div></div></div>
-        </section>
-        <section className="surface-card rounded-xl border border-line bg-panel">
-          <div className="flex items-center justify-between border-b border-line px-5 py-4"><div><h2 className="m-0 text-[12px] font-medium text-[#d7ddd8]">Local workspace</h2><p className="mb-0 mt-1 text-[10px] text-muted">This installation’s foundation</p></div><Database size={14} className="text-[#7e897f]" /></div>
-          <div className="space-y-3 px-5 py-4 text-[10px]">
-            <div className="flex items-center justify-between"><span className="text-[#7c857e]">Mode</span><span className="rounded bg-[#202720] px-2 py-1 text-moss">{appInfo?.deploymentMode ?? "standalone"}</span></div>
-            <div className="flex items-center justify-between gap-4"><span className="shrink-0 text-[#7c857e]">Database</span><span className="truncate font-mono text-[9px] text-[#a3ada5]" title={appInfo?.databasePath}>{appInfo?.databasePath ?? "Preparing…"}</span></div>
-          </div>
-        </section>
-      </div>
-      <div className="mt-5 flex items-center gap-2 rounded-lg border border-[#303930] bg-[#171c18] px-4 py-3 text-[10px] text-[#899489]"><ShieldCheck size={13} className="shrink-0 text-moss" /><span>THOTH stores settings and collected market data locally. MCP access follows registered client permissions.</span></div>
-    </>
-  );
-}
-
-function MetricCard({ label, value, detail, icon: Icon }: { label: string; value: string; detail: string; icon: typeof Gem }) {
-  return <div className="metric-card rounded-xl border border-line bg-panel p-4"><div className="flex items-start justify-between"><span className="text-[10px] text-[#89928b]">{label}</span><Icon size={14} className="text-[#818d80]" strokeWidth={1.7} /></div><div className="mt-4 text-[22px] font-medium tracking-[-0.035em] text-[#e0e6e0]">{value}</div><div className="mt-1 flex items-center gap-1 text-[9px] text-[#737c75]">{label === "Data freshness" ? <ArrowDownRight size={11} className="text-[#89928b]" /> : <ArrowUpRight size={11} className="text-[#89928b]" />}{detail}</div></div>;
 }
 
 function EmptyPage({ title, onBack }: { title: string; onBack: () => void }) {

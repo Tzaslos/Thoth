@@ -1,6 +1,6 @@
 # Proposed repository structure
 
-This is a proposal for Phase 01; no application scaffold is created during Phase 00.
+This began as a Phase 01 proposal and now records the implemented paths through Phase 06.
 
 ```text
 thoth/
@@ -18,7 +18,7 @@ thoth/
 │   ├── components/
 │   ├── features/
 │   │   ├── dashboard/
-│   │   ├── explorer/
+│   │   ├── market-explorer/
 │   │   ├── analytics/
 │   │   ├── watchlists/
 │   │   ├── collection/
@@ -42,6 +42,8 @@ thoth/
 │       ├── sources/              # source traits and poe.ninja adapter
 │       ├── collection/           # scheduler, jobs and status
 │       ├── analytics/
+│       ├── dashboard/           # typed league dashboard queries
+│       ├── market_explorer/     # validated current-market queries and detail
 │       ├── conversion/           # dynamic currency discovery and conversion
 │       ├── mcp.rs                # MCP tools, resources and transports
 │       ├── bin/thoth-mcp.rs      # standalone MCP process entrypoint
@@ -63,4 +65,4 @@ thoth/
 
 ## Phase 01 files now present
 
-The Phase 01 foundation paths remain in place. Later phase modules now include source collection, analytics, MCP, and conversion. Phase 04 adds `src-tauri/src/mcp.rs`, `src-tauri/src/conversion/`, `src-tauri/src/bin/thoth-mcp.rs`, the migration 0004 SQL file, and `src/features/valuation/`. Permissions, watchlists, and remote access remain deferred.
+The Phase 01 foundation paths remain in place. Later phase modules now include source collection, analytics, MCP, conversion, dashboard, and market browsing. Phase 04 adds `src-tauri/src/mcp.rs`, `src-tauri/src/conversion/`, `src-tauri/src/bin/thoth-mcp.rs`, the migration 0004 SQL file, and `src/features/valuation/`. Phase 06 adds `src-tauri/src/dashboard/`, `src-tauri/src/market_explorer/`, `src/features/dashboard/`, and `src/features/market-explorer/`; it reuses the existing schema. Watchlists, alerting, and deployment beyond local operation remain later work.

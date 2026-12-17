@@ -4,7 +4,7 @@ Local-first market intelligence for Path of Exile 2. THOTH owns market collectio
 
 ## Project status
 
-Phase 05 implementation is on `feature/phase-05-permissions-security`; it builds on the Phase 04 MCP server with client identity, permissions, authentication, network approvals and desktop management. Phase 05 is not merged to `main`. The minimum Rust version remains 1.88.0.
+Phase 06 dashboard and market browsing are implemented on `feature/phase-06-dashboard-explorer`, based on the approved Phase 05 merge. The minimum Rust version remains 1.88.0; `rmcp` remains pinned to 3.15.0.
 
 ## Prerequisites
 
@@ -52,6 +52,8 @@ For AI clients, build `thoth-mcp` with `cargo build --release --manifest-path sr
 
 Phase 05 adds registered clients, per-client MCP permissions, individual HTTP bearer credentials, and AI refresh network policy. Configure these in **MCP Management** and **Permissions and Network Access**. HTTP access remains authenticated and loopback-only; scheduled collection keeps its independent settings. See the [security model](docs/security-model.md), [client permissions](docs/client-permissions.md), [network access policy](docs/network-access-policy.md), and [audit logging](docs/audit-logging.md).
 
+Phase 06 adds a saved-data Overview dashboard and paginated Market Explorer with original/converted valuations, historical item detail, freshness, movers, and collection status. Search is local SQLite work; the dashboard and explorer do not trigger external market requests. See [dashboard](docs/dashboard.md), [Market Explorer](docs/market-explorer.md), and [query model](docs/market-query-model.md).
+
 ## Checks
 
 ```powershell
@@ -78,4 +80,8 @@ The frontend and Rust suites check navigation, local settings initialization/per
 - [Network access policy](docs/network-access-policy.md)
 - [Audit logging](docs/audit-logging.md)
 - [Phase 05 completion report](docs/phase-05-completion-report.md)
+- [Phase 06 completion report](docs/phase-06-completion-report.md)
+- [Dashboard](docs/dashboard.md)
+- [Market Explorer](docs/market-explorer.md)
+- [Market query model](docs/market-query-model.md)
 - [Change log](CHANGELOG.md)

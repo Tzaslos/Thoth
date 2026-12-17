@@ -6,7 +6,7 @@ import type { AnalyticsCurrencyCandidate, AnalyticsItemCandidate, CurrencyAnalyt
 const panel = "rounded-xl border border-line bg-panel";
 const stamp = (seconds: number) => new Date(seconds * 1000).toLocaleString();
 const formatted = (number: number | null | undefined, unit?: string | null) => number == null ? "—" : `${number.toLocaleString(undefined, { maximumFractionDigits: 3 })}${unit ? ` ${unit}` : ""}`;
-export default function AnalyticsPage({ selectedLeague }: { selectedLeague: string }) {
+export default function AnalyticsPage({ selectedLeague, initialItemId, initialCategoryId }: { selectedLeague: string; initialItemId?: string; initialCategoryId?: string }) {
   const [leagues, setLeagues] = useState<League[]>([]); const [categories, setCategories] = useState<MarketCategory[]>([]);
   const [league, setLeague] = useState(""); const [category, setCategory] = useState(""); const [kind, setKind] = useState<"stash" | "currency">("stash");
   const [search, setSearch] = useState(""); const [days, setDays] = useState(30); const [items, setItems] = useState<AnalyticsItemCandidate[]>([]); const [currencies, setCurrencies] = useState<AnalyticsCurrencyCandidate[]>([]);
@@ -15,6 +15,7 @@ export default function AnalyticsPage({ selectedLeague }: { selectedLeague: stri
   const availableCategories = useMemo(() => categories.filter((row) => row.collectionType === (currencyMode ? "exchange" : "stash")), [categories, currencyMode]);
   useEffect(() => { void Promise.all([invoke<League[]>("get_leagues"), invoke<MarketCategory[]>("get_market_categories")]).then(([ls, cs]) => { setLeagues(ls); setCategories(cs); }).catch((e: unknown) => setError(String(e))); }, []);
   useEffect(() => { if (selectedLeague) setLeague(selectedLeague); }, [selectedLeague]);
+  useEffect(() => { if (!currencyMode && initialCategoryId && categories.some((row) => row.id === initialCategoryId && row.collectionType === "stash")) setCategory(initialCategoryId); }, [initialCategoryId, categories, currencyMode]);
   useEffect(() => { setCategory(availableCategories[0]?.id ?? ""); setSelected(""); setData(null); }, [kind, availableCategories]);
   useEffect(() => {
     if (!league || !category) return; let active = true;
@@ -22,9 +23,9 @@ export default function AnalyticsPage({ selectedLeague }: { selectedLeague: stri
     void invoke<AnalyticsItemCandidate[] | AnalyticsCurrencyCandidate[]>(command, { leagueId: league, categoryId: category, search, limit: 200 }).then((rows) => {
       if (!active) return;
       if (currencyMode) { const found = rows as AnalyticsCurrencyCandidate[]; setCurrencies(found); setSelected((current) => found.some((row) => row.currencyId === current) ? current : found[0]?.currencyId ?? ""); }
-      else { const found = rows as AnalyticsItemCandidate[]; setItems(found); setSelected((current) => found.some((row) => row.itemId === current) ? current : found[0]?.itemId ?? ""); }
+      else { const found = rows as AnalyticsItemCandidate[]; setItems(found); setSelected((current) => found.find((row) => row.itemId === initialItemId)?.itemId ?? (found.some((row) => row.itemId === current) ? current : found[0]?.itemId ?? "")); }
     }).catch((e: unknown) => { if (active) setError(String(e)); }); return () => { active = false; };
-  }, [league, category, currencyMode, search]);
+  }, [league, category, currencyMode, search, initialItemId]);
   useEffect(() => {
     if (!league || !category || !selected) { setData(null); return; } let active = true; setBusy(true); setError(null);
     const command = currencyMode ? "get_currency_analytics" : "get_item_analytics"; const idKey = currencyMode ? "currencyId" : "itemId";

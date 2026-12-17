@@ -40,6 +40,8 @@ Implement disabled/ask/approved-source modes, client registration and permission
 
 Build the navigation shell, dashboard, explorer/search/filter/detail views, current values, history, source freshness, and collection status. Use typed backend commands and Recharts for initial graphs. Verify empty, stale, unavailable, and populated states.
 
+**Implementation record:** Implemented on `feature/phase-06-dashboard-explorer` after the approved Phase 05 merge. The dashboard uses league-scoped saved observations and job/source state; the Explorer queries current SQLite values with validated filters and bounded pagination. Detail conversion and history reuse existing Rust services. No migration was needed. See the Phase 06 completion report and feature docs for verification and limitations.
+
 ## Phase 07 — Watchlists and advanced analytics
 
 Implement named watchlists and entries, MCP watchlist mutation audit, movement/rates/averages/volatility views, category comparisons, and current valuation preservation under retention. Verify UI and MCP use the same services.

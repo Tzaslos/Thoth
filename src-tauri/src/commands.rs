@@ -9,8 +9,14 @@ use crate::{
     },
     app::AppState,
     conversion::{ConversionService, CurrencyOption, HistoricalValuation, ItemValuation},
+    dashboard::{
+        DashboardActivity, DashboardCurrency, DashboardMovers, DashboardService, DashboardSummary,
+    },
     db::{CollectionStatus, DataSourceHealth},
     error::{AppError, CommandError},
+    market_explorer::{
+        MarketExplorerFilters, MarketExplorerPage, MarketExplorerService, MarketItemDetail,
+    },
     sources::{League, MarketCategory},
 };
 
@@ -635,6 +641,82 @@ pub async fn execute_historical_cleanup(
     state
         .database
         .cleanup_historical_snapshots(confirmed)
+        .await
+        .map_err(command_error)
+}
+
+#[tauri::command(rename_all = "camelCase")]
+pub async fn get_dashboard_summary(
+    league_id: String,
+    state: State<'_, AppState>,
+) -> Result<DashboardSummary, CommandError> {
+    DashboardService::new(state.database.clone())
+        .summary(&league_id)
+        .await
+        .map_err(command_error)
+}
+
+#[tauri::command(rename_all = "camelCase")]
+pub async fn get_dashboard_activity(
+    league_id: String,
+    days: Option<u32>,
+    state: State<'_, AppState>,
+) -> Result<Vec<DashboardActivity>, CommandError> {
+    DashboardService::new(state.database.clone())
+        .activity(&league_id, days.unwrap_or(7))
+        .await
+        .map_err(command_error)
+}
+
+#[tauri::command(rename_all = "camelCase")]
+pub async fn get_market_movers(
+    league_id: String,
+    window_days: Option<u32>,
+    state: State<'_, AppState>,
+) -> Result<DashboardMovers, CommandError> {
+    DashboardService::new(state.database.clone())
+        .movers(&league_id, window_days.unwrap_or(7))
+        .await
+        .map_err(command_error)
+}
+
+#[tauri::command(rename_all = "camelCase")]
+pub async fn get_dashboard_currency_summary(
+    league_id: String,
+    state: State<'_, AppState>,
+) -> Result<Vec<DashboardCurrency>, CommandError> {
+    DashboardService::new(state.database.clone())
+        .currency_summary(&league_id)
+        .await
+        .map_err(command_error)
+}
+
+#[tauri::command(rename_all = "camelCase")]
+pub async fn search_market_explorer(
+    filters: MarketExplorerFilters,
+    state: State<'_, AppState>,
+) -> Result<MarketExplorerPage, CommandError> {
+    MarketExplorerService::new(state.database.clone())
+        .search(filters)
+        .await
+        .map_err(command_error)
+}
+
+#[tauri::command(rename_all = "camelCase")]
+pub async fn get_market_item_detail(
+    item_id: String,
+    league_id: String,
+    category_id: String,
+    target_currency_id: Option<String>,
+    state: State<'_, AppState>,
+) -> Result<Option<MarketItemDetail>, CommandError> {
+    MarketExplorerService::new(state.database.clone())
+        .detail(
+            &item_id,
+            &league_id,
+            &category_id,
+            target_currency_id.as_deref(),
+        )
         .await
         .map_err(command_error)
 }

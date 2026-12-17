@@ -1,5 +1,13 @@
 # Change log
 
+## 2026-12-17 — Phase 03 historical pricing and analytics
+
+- Requirement: Preserve Phase 01/02 records while adding immutable market and currency snapshots, timestamp-correct caching, historical analytics, bounded history queries, and explicit retention.
+- Change: Added migration 0003, transactionally writes source-time snapshots with current values, restores Phase 02 cached observation timestamps when response-cache entries survive, and prevents cache/304 reads from advancing current valuations or duplicating snapshots. Added Rust movement, 7/30 day baselines, rolling observation-sample averages, sample standard deviation of successive log returns, freshness/quality status, and bounded historical query commands. Added an Analytics view with separate stash and currency modes, source observation chart and average overlay, plus retention policy/preview/confirmed cleanup controls.
+- Reason: Make previously collected market values useful over time without additional market requests and preserve the difference between exchange ratios and stash valuations.
+- Verification: Rust tests and TypeScript/Vite build recorded in the Phase 03 completion report. Database upgrade test checks a Phase 02 current value and repairs its cached timestamp without creating backfilled history.
+- Limits: Snapshot history begins with new HTTP 200 observations after migration; old Phase 02 history cannot be reconstructed. If an old cache entry has already expired or been evicted, migration cannot repair that row's observation time.
+
 Changes to approved requirements and architecture are recorded here with the original requirement, proposed change, and reason. Routine implementation details do not need an entry.
 
 ## 2026-12-17 — Phase 02 market collection

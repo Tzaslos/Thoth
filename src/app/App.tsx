@@ -21,8 +21,11 @@ import {
   WifiOff,
 } from "lucide-react";
 import { invoke } from "@tauri-apps/api/core";
+import { Component, type ErrorInfo, type ReactNode } from "react";
 import CollectionPage from "../features/collection/CollectionPage";
 import CollectionSettings from "../features/collection/CollectionSettings";
+import AnalyticsPage from "../features/analytics/AnalyticsPage";
+import RetentionSettings from "../features/analytics/RetentionSettings";
 
 type AppInfo = {
   version: string;
@@ -33,6 +36,16 @@ type AppInfo = {
 
 type Setting = { key: string; value: string };
 
+class AppErrorBoundary extends Component<{ children: ReactNode }, { error: Error | null }> {
+  state = { error: null as Error | null };
+  static getDerivedStateFromError(error: Error) { return { error }; }
+  componentDidCatch(error: Error, info: ErrorInfo) { console.error("THOTH render error", error, info.componentStack); }
+  render() {
+    if (this.state.error) return <main style={{ minHeight: "100vh", padding: 32, background: "#101211", color: "#e9ede8", fontFamily: "system-ui" }}><h1>THOTH could not render this page</h1><p>The application caught a frontend error. Copy this message when reporting it:</p><pre style={{ whiteSpace: "pre-wrap", color: "#ffb4aa" }}>{this.state.error.message}{"\n"}{this.state.error.stack}</pre></main>;
+    return this.props.children;
+  }
+}
+
 const navigation = [
   { label: "Overview", icon: LayoutDashboard },
   { label: "Market explorer", icon: Search },
@@ -42,47 +55,31 @@ const navigation = [
 ];
 
 function App() {
+  return <AppErrorBoundary><AppShell /></AppErrorBoundary>;
+}
+
+function AppShell() {
   const [activePage, setActivePage] = useState("Overview");
   const [appInfo, setAppInfo] = useState<AppInfo | null>(null);
   const [settings, setSettings] = useState<Setting[]>([]);
   const [settingsReady, setSettingsReady] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [leagues, setLeagues] = useState<{ id: string; name: string; active: boolean }[]>([]);
+  const [selectedLeague, setSelectedLeague] = useState("");
 
   useEffect(() => {
     let mounted = true;
-    Promise.all([invoke<AppInfo>("get_app_info"), invoke<Setting[]>("get_settings")])
-      .then(([info, initialSettings]) => {
-        if (mounted) {
-          setAppInfo(info);
-          setSettings(initialSettings);
-          setSettingsReady(true);
-        }
+    Promise.all([invoke<AppInfo>("get_app_info"), invoke<Setting[]>("get_settings"), invoke<{ id: string; name: string; active: boolean }[]>("get_leagues")])
+      .then(([info, initialSettings, initialLeagues]) => {
+        if (mounted) { setAppInfo(info); setSettings(initialSettings); setLeagues(initialLeagues); setSelectedLeague((current) => current || initialLeagues.find((league) => league.active)?.id || initialLeagues[0]?.id || ""); setSettingsReady(true); }
       })
-      .catch((reason: unknown) => {
-        if (mounted) {
-          setError(reason instanceof Error ? reason.message : "THOTH could not load local settings.");
-          setSettingsReady(true);
-        }
-      });
-    return () => {
-      mounted = false;
-    };
+      .catch((reason: unknown) => { if (mounted) { setError(reason instanceof Error ? reason.message : String(reason)); setSettingsReady(true); } });
+    return () => { mounted = false; };
   }, []);
 
   const saveSetting = async (key: string, value: string) => {
-    try {
-      await invoke("update_setting", { key, value });
-      const updatedSettings = await invoke<Setting[]>("get_settings");
-      setSettings(updatedSettings);
-      setError(null);
-      return true;
-    } catch (reason) {
-      const message = reason && typeof reason === "object" && "message" in reason
-        ? String(reason.message)
-        : reason instanceof Error ? reason.message : "Setting could not be saved.";
-      setError(message);
-      return false;
-    }
+    try { await invoke("update_setting", { key, value }); const updatedSettings = await invoke<Setting[]>("get_settings"); setSettings(updatedSettings); setError(null); return true; }
+    catch (reason) { const message = reason && typeof reason === "object" && "message" in reason ? String(reason.message) : reason instanceof Error ? reason.message : "Setting could not be saved."; setError(message); return false; }
   };
 
   return (
@@ -161,11 +158,14 @@ function App() {
               <WifiOff size={12} />
               <span>Offline</span>
             </div>
-            <button type="button" className="league-select flex h-8 items-center gap-2 rounded-md border border-line bg-[#171a18] px-2.5 text-[10px] text-[#c4cbc5] hover:border-[#465047]">
+            <label className="league-select flex h-8 items-center gap-2 rounded-md border border-line bg-[#171a18] px-2.5 text-[10px] text-[#c4cbc5] hover:border-[#465047]">
               <span className="h-1.5 w-1.5 rounded-full bg-[#bc8b55]" />
-              No league selected
+              <select aria-label="Active league" value={selectedLeague} onChange={(event) => setSelectedLeague(event.target.value)} className="max-w-[150px] cursor-pointer appearance-none bg-transparent text-inherit focus:outline-none" disabled={!leagues.length}>
+                {!leagues.length && <option value="">No league available</option>}
+                {leagues.map((league) => <option key={league.id} value={league.id}>{league.name}</option>)}
+              </select>
               <ChevronDown size={12} className="text-muted" />
-            </button>
+            </label>
             <button type="button" aria-label="Command menu" className="grid h-8 w-8 place-items-center rounded-md border border-line text-muted hover:bg-white/[0.035]"><Command size={14} /></button>
           </div>
         </header>
@@ -175,6 +175,8 @@ function App() {
             <Overview appInfo={appInfo} ready={settingsReady} error={error} onCollection={() => setActivePage("Collection")} />
           ) : activePage === "Settings" && settingsReady ? (
             <SettingsPage appInfo={appInfo} settings={settings} error={error} onSave={saveSetting} />
+          ) : activePage === "Analytics" ? (
+            <AnalyticsPage selectedLeague={selectedLeague} />
           ) : activePage === "Collection" ? (
             <CollectionPage />
           ) : (
@@ -228,6 +230,7 @@ function SettingsPage({
       </section>
 
       <CollectionSettings settings={settings} onSave={onSave} />
+      <RetentionSettings onSave={onSave} />
 
       <section className="mb-3 rounded-xl border border-line bg-panel">
         <div className="border-b border-line px-5 py-4"><h2 className="m-0 text-[12px] font-medium text-[#d7ddd8]">Logging</h2><p className="mb-0 mt-1 text-[10px] text-muted">Choose the minimum event level for the local backend.</p></div>

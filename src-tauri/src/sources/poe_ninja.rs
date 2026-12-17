@@ -243,7 +243,8 @@ impl MarketSource for PoeNinjaSource {
             .get_json::<OverviewDto>(&cache_key, url, cancellation)
             .await
             .map_err(source_error)?;
-        let overview = normalize_overview(response, category)?;
+        let mut overview = normalize_overview(response, category)?;
+        overview.retrieved_at = metadata.source_observed_at;
         Ok((overview, metadata))
     }
 }

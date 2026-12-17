@@ -47,7 +47,13 @@ describe("application shell", () => {
     fireEvent.click(screen.getByRole("button", { name: "Analytics" }));
 
     expect(screen.getByRole("heading", { name: "Analytics" })).toBeTruthy();
-    expect(screen.getByText("Phase 01 foundation")).toBeTruthy();
+    expect(screen.getByText("Historical market data")).toBeTruthy();
+    expect(screen.getByRole("navigation", { name: "Main navigation" })).toBeTruthy();
+    const leagueSelector = screen.getByRole("combobox", { name: "Active league" }) as HTMLSelectElement;
+    expect(leagueSelector.value).toBe("Standard");
+    expect(leagueSelector.disabled).toBe(false);
+    fireEvent.change(leagueSelector, { target: { value: "Standard" } });
+    expect((await screen.findByRole("combobox", { name: "League" }) as HTMLSelectElement).value).toBe("Standard");
   });
 
   it("keeps local preferences accessible and saves the selected log level", async () => {

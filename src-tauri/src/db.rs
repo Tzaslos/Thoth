@@ -7,8 +7,15 @@ use sqlx::{
 };
 
 use crate::{
+    analytics::{
+        AnalyticsCurrencyCandidate, AnalyticsItemCandidate, CurrencyHistoryRecord,
+        PriceHistoryRecord, RetentionPolicy, RetentionPreview, RetentionResult,
+    },
     error::AppError,
-    sources::{CurrencyRateObservation, League, MarketCategory, MarketObservation, MarketOverview},
+    sources::{
+        CurrencyRateObservation, League, MarketCategory, MarketObservation, MarketOverview,
+        SourceFetchMetadata,
+    },
 };
 
 #[cfg(test)]
@@ -334,23 +341,34 @@ impl Database {
         league: &League,
         category: &MarketCategory,
         overview: &MarketOverview,
+        fetch: SourceFetchMetadata,
     ) -> Result<i64, AppError> {
         let mut tx = self.pool.begin().await?;
+        let fresh_observation =
+            fetch.http_status == 200 && !fetch.from_cache && !fetch.not_modified;
+        let observed_at = fetch.source_observed_at;
         for observation in &overview.observations {
             upsert_item(&mut tx, observation).await?;
             if category.collection_type == "stash" {
-                upsert_current_price(
-                    &mut tx,
-                    league,
-                    category,
-                    observation,
-                    overview.retrieved_at,
-                )
-                .await?;
+                upsert_current_price(&mut tx, league, category, observation, observed_at).await?;
+                if fresh_observation {
+                    insert_price_snapshot(
+                        &mut tx,
+                        job_id,
+                        league,
+                        category,
+                        observation,
+                        observed_at,
+                    )
+                    .await?;
+                }
             }
         }
         for rate in &overview.currency_rates {
-            upsert_currency_rate(&mut tx, league, rate, overview.retrieved_at).await?;
+            upsert_currency_rate(&mut tx, league, rate, observed_at).await?;
+            if fresh_observation {
+                insert_currency_snapshot(&mut tx, job_id, league, rate, observed_at).await?;
+            }
         }
         // Exchange observations also create rate rows, but remain one market record.
         let count = overview.observations.len() as i64;
@@ -445,6 +463,365 @@ impl Database {
         })
     }
 
+    pub async fn price_history_records(
+        &self,
+        item_id: &str,
+        league_id: &str,
+        category_id: Option<&str>,
+        from: Option<i64>,
+        to: Option<i64>,
+        limit: u32,
+        offset: u32,
+    ) -> Result<Vec<PriceHistoryRecord>, AppError> {
+        let mut sql = String::from(
+            "SELECT s.snapshot_id, s.item_id, i.item_name, s.league_id, s.source_id, s.category_id, \
+             s.primary_value, s.reference_currency, s.listing_count, s.source_observed_at, s.collection_job_id \
+             FROM market_price_snapshots s JOIN market_items i ON i.item_id = s.item_id \
+             WHERE s.item_id = ? AND s.league_id = ?",
+        );
+        if category_id.is_some() {
+            sql.push_str(" AND s.category_id = ?");
+        }
+        if from.is_some() {
+            sql.push_str(" AND s.source_observed_at >= ?");
+        }
+        if to.is_some() {
+            sql.push_str(" AND s.source_observed_at <= ?");
+        }
+        sql.push_str(" ORDER BY s.source_observed_at DESC, s.snapshot_id DESC LIMIT ? OFFSET ?");
+        let mut query = sqlx::query_as::<
+            _,
+            (
+                i64,
+                String,
+                String,
+                String,
+                String,
+                String,
+                f64,
+                Option<String>,
+                Option<i64>,
+                i64,
+                i64,
+            ),
+        >(&sql)
+        .bind(item_id)
+        .bind(league_id);
+        if let Some(value) = category_id {
+            query = query.bind(value);
+        }
+        if let Some(value) = from {
+            query = query.bind(value);
+        }
+        if let Some(value) = to {
+            query = query.bind(value);
+        }
+        let rows = query
+            .bind(limit.clamp(1, 10_000) as i64)
+            .bind(offset.min(1_000_000) as i64)
+            .fetch_all(&self.pool)
+            .await?
+            .into_iter()
+            .map(
+                |(
+                    snapshot_id,
+                    item_id,
+                    item_name,
+                    league_id,
+                    source_id,
+                    category_id,
+                    primary_value,
+                    reference_currency,
+                    listing_count,
+                    source_observed_at,
+                    collection_job_id,
+                )| PriceHistoryRecord {
+                    snapshot_id,
+                    item_id,
+                    item_name,
+                    league_id,
+                    source_id,
+                    category_id,
+                    primary_value,
+                    reference_currency,
+                    listing_count,
+                    source_observed_at,
+                    collection_job_id,
+                },
+            )
+            .collect::<Vec<_>>();
+        Ok(rows)
+    }
+
+    pub async fn currency_history_records(
+        &self,
+        currency_id: &str,
+        league_id: &str,
+        category_id: Option<&str>,
+        from: Option<i64>,
+        to: Option<i64>,
+        limit: u32,
+        offset: u32,
+    ) -> Result<Vec<CurrencyHistoryRecord>, AppError> {
+        let mut sql = String::from(
+            "SELECT snapshot_id, currency_id, currency_name, item_id, league_id, source_id, category_id, \
+             reference_currency, secondary_reference_currency, exchange_rate, primary_value, volume_primary_value, \
+             max_volume_currency, max_volume_rate, source_observed_at, collection_job_id \
+             FROM currency_rate_snapshots WHERE currency_id = ? AND league_id = ?",
+        );
+        if category_id.is_some() {
+            sql.push_str(" AND category_id = ?");
+        }
+        if from.is_some() {
+            sql.push_str(" AND source_observed_at >= ?");
+        }
+        if to.is_some() {
+            sql.push_str(" AND source_observed_at <= ?");
+        }
+        sql.push_str(" ORDER BY source_observed_at DESC, snapshot_id DESC LIMIT ? OFFSET ?");
+        let mut query = sqlx::query_as::<
+            _,
+            (
+                i64,
+                String,
+                String,
+                String,
+                String,
+                String,
+                String,
+                String,
+                Option<String>,
+                Option<f64>,
+                f64,
+                Option<f64>,
+                Option<String>,
+                Option<f64>,
+                i64,
+                i64,
+            ),
+        >(&sql)
+        .bind(currency_id)
+        .bind(league_id);
+        if let Some(value) = category_id {
+            query = query.bind(value);
+        }
+        if let Some(value) = from {
+            query = query.bind(value);
+        }
+        if let Some(value) = to {
+            query = query.bind(value);
+        }
+        let rows = query
+            .bind(limit.clamp(1, 10_000) as i64)
+            .bind(offset.min(1_000_000) as i64)
+            .fetch_all(&self.pool)
+            .await?
+            .into_iter()
+            .map(
+                |(
+                    snapshot_id,
+                    currency_id,
+                    currency_name,
+                    item_id,
+                    league_id,
+                    source_id,
+                    category_id,
+                    reference_currency,
+                    secondary_reference_currency,
+                    exchange_rate,
+                    primary_value,
+                    volume_primary_value,
+                    max_volume_currency,
+                    max_volume_rate,
+                    source_observed_at,
+                    collection_job_id,
+                )| CurrencyHistoryRecord {
+                    snapshot_id,
+                    currency_id,
+                    currency_name,
+                    item_id,
+                    league_id,
+                    source_id,
+                    category_id,
+                    reference_currency,
+                    secondary_reference_currency,
+                    exchange_rate,
+                    primary_value,
+                    volume_primary_value,
+                    max_volume_currency,
+                    max_volume_rate,
+                    source_observed_at,
+                    collection_job_id,
+                },
+            )
+            .collect::<Vec<_>>();
+        Ok(rows)
+    }
+
+    pub async fn analytics_items(
+        &self,
+        league_id: &str,
+        category_id: &str,
+        search: &str,
+        limit: u32,
+    ) -> Result<Vec<AnalyticsItemCandidate>, AppError> {
+        Ok(sqlx::query_as::<_, (String, String, String, f64, Option<String>, Option<i64>, String)>(
+            "SELECT p.item_id, i.item_name, p.category_id, p.primary_value, p.reference_currency, p.listing_count, p.observed_at \
+             FROM current_market_prices p JOIN market_items i ON i.item_id = p.item_id \
+             JOIN market_categories c ON c.category_id = p.category_id \
+             WHERE p.league_id = ? AND p.category_id = ? AND c.collection_type = 'stash' AND i.item_name LIKE ? \
+             ORDER BY i.item_name LIMIT ?",
+        )
+        .bind(league_id)
+        .bind(category_id)
+        .bind(format!("%{}%", search.trim()))
+        .bind(limit.clamp(1, 250) as i64)
+        .fetch_all(&self.pool)
+        .await?
+        .into_iter()
+        .map(|(item_id, item_name, category_id, primary_value, reference_currency, listing_count, observed_at)| AnalyticsItemCandidate {
+            item_id, item_name, category_id, primary_value, reference_currency, listing_count, observed_at,
+        })
+        .collect())
+    }
+
+    pub async fn analytics_currencies(
+        &self,
+        league_id: &str,
+        category_id: &str,
+        search: &str,
+        limit: u32,
+    ) -> Result<Vec<AnalyticsCurrencyCandidate>, AppError> {
+        Ok(sqlx::query_as::<_, (String, String, String, Option<f64>, f64, String, String)>(
+            "SELECT r.currency_id, r.currency_name, r.category_id, r.exchange_rate, r.primary_value, r.reference_currency, r.observed_at \
+             FROM currency_rates r WHERE r.league_id = ? AND r.category_id = ? AND r.currency_name LIKE ? \
+             ORDER BY r.currency_name LIMIT ?",
+        )
+        .bind(league_id)
+        .bind(category_id)
+        .bind(format!("%{}%", search.trim()))
+        .bind(limit.clamp(1, 250) as i64)
+        .fetch_all(&self.pool)
+        .await?
+        .into_iter()
+        .map(|(currency_id, currency_name, category_id, exchange_rate, primary_value, reference_currency, observed_at)| AnalyticsCurrencyCandidate {
+            currency_id, currency_name, category_id, exchange_rate, primary_value, reference_currency, observed_at,
+        })
+        .collect())
+    }
+
+    pub async fn history_record_counts(&self) -> Result<(i64, i64), AppError> {
+        let prices = sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM market_price_snapshots")
+            .fetch_one(&self.pool)
+            .await?;
+        let currencies =
+            sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM currency_rate_snapshots")
+                .fetch_one(&self.pool)
+                .await?;
+        Ok((prices, currencies))
+    }
+
+    pub async fn retention_preview(&self) -> Result<RetentionPreview, AppError> {
+        let policy = RetentionPolicy {
+            unit: self
+                .setting("history_retention_unit")
+                .await?
+                .unwrap_or_else(|| "unlimited".into()),
+            amount: self
+                .setting("history_retention_amount")
+                .await?
+                .and_then(|value| value.parse().ok())
+                .unwrap_or(90),
+        };
+        let last_cleanup = sqlx::query_as::<_, (String, Option<String>)>(
+            "SELECT logged_at, diagnostic_message FROM collection_logs WHERE event_type = 'retention_cleanup' ORDER BY log_id DESC LIMIT 1",
+        ).fetch_optional(&self.pool).await?;
+        let cutoff_at = retention_cutoff(&self.pool, &policy).await?;
+        let (price_snapshots_to_delete, currency_snapshots_to_delete) =
+            if let Some(cutoff) = cutoff_at {
+                let prices = sqlx::query_scalar(
+                    "SELECT COUNT(*) FROM market_price_snapshots WHERE source_observed_at < ?",
+                )
+                .bind(cutoff)
+                .fetch_one(&self.pool)
+                .await?;
+                let currencies = sqlx::query_scalar(
+                    "SELECT COUNT(*) FROM currency_rate_snapshots WHERE source_observed_at < ?",
+                )
+                .bind(cutoff)
+                .fetch_one(&self.pool)
+                .await?;
+                (prices, currencies)
+            } else {
+                (0, 0)
+            };
+        Ok(RetentionPreview {
+            policy,
+            cutoff_at,
+            price_snapshots_to_delete,
+            currency_snapshots_to_delete,
+            total_snapshots_to_delete: price_snapshots_to_delete + currency_snapshots_to_delete,
+            last_cleanup_at: last_cleanup.as_ref().map(|(at, _)| at.clone()),
+            last_cleanup_message: last_cleanup.and_then(|(_, message)| message),
+        })
+    }
+
+    pub async fn cleanup_historical_snapshots(
+        &self,
+        confirmed: bool,
+    ) -> Result<RetentionResult, AppError> {
+        if !confirmed {
+            return Err(AppError::InvalidSetting(
+                "historical cleanup requires explicit confirmation".into(),
+            ));
+        }
+        let preview = self.retention_preview().await?;
+        let Some(cutoff_at) = preview.cutoff_at else {
+            return Err(AppError::InvalidSetting(
+                "unlimited retention has no cleanup to execute".into(),
+            ));
+        };
+        let mut tx = self.pool.begin().await?;
+        let deleted_price_snapshots =
+            sqlx::query("DELETE FROM market_price_snapshots WHERE source_observed_at < ?")
+                .bind(cutoff_at)
+                .execute(&mut *tx)
+                .await?
+                .rows_affected() as i64;
+        let deleted_currency_snapshots =
+            sqlx::query("DELETE FROM currency_rate_snapshots WHERE source_observed_at < ?")
+                .bind(cutoff_at)
+                .execute(&mut *tx)
+                .await?
+                .rows_affected() as i64;
+        let total_deleted = deleted_price_snapshots + deleted_currency_snapshots;
+        let message = format!(
+            "Deleted {deleted_price_snapshots} price and {deleted_currency_snapshots} currency snapshots before {cutoff_at}"
+        );
+        insert_log(
+            &mut tx,
+            None,
+            None,
+            None,
+            "retention_cleanup",
+            "completed",
+            Some(&message),
+        )
+        .await?;
+        let completed_at =
+            sqlx::query_scalar::<_, String>("SELECT strftime('%Y-%m-%dT%H:%M:%fZ', 'now')")
+                .fetch_one(&mut *tx)
+                .await?;
+        tx.commit().await?;
+        Ok(RetentionResult {
+            deleted_price_snapshots,
+            deleted_currency_snapshots,
+            total_deleted,
+            cutoff_at,
+            completed_at,
+        })
+    }
+
     #[cfg(test)]
     pub async fn current_price_count(&self) -> Result<i64, AppError> {
         Ok(
@@ -452,6 +829,34 @@ impl Database {
                 .fetch_one(&self.pool)
                 .await?,
         )
+    }
+
+    #[cfg(test)]
+    pub async fn price_snapshot_count(&self) -> Result<i64, AppError> {
+        Ok(
+            sqlx::query_scalar("SELECT COUNT(*) FROM market_price_snapshots")
+                .fetch_one(&self.pool)
+                .await?,
+        )
+    }
+
+    #[cfg(test)]
+    pub async fn currency_snapshot_count(&self) -> Result<i64, AppError> {
+        Ok(
+            sqlx::query_scalar("SELECT COUNT(*) FROM currency_rate_snapshots")
+                .fetch_one(&self.pool)
+                .await?,
+        )
+    }
+
+    #[cfg(test)]
+    pub async fn current_price_observed_at(
+        &self,
+        item_id: &str,
+        league_id: &str,
+    ) -> Result<Option<String>, AppError> {
+        Ok(sqlx::query_scalar("SELECT observed_at FROM current_market_prices WHERE item_id = ? AND league_id = ? AND source_id = 'poe_ninja'")
+            .bind(item_id).bind(league_id).fetch_optional(&self.pool).await?)
     }
 
     #[cfg(test)]
@@ -525,8 +930,10 @@ async fn upsert_current_price(
         "INSERT INTO current_market_prices (item_id, league_id, source_id, category_id, primary_value, reference_currency, listing_count, observed_at) \
          VALUES (?, ?, 'poe_ninja', ?, ?, ?, ?, strftime('%Y-%m-%dT%H:%M:%fZ', ?, 'unixepoch')) \
          ON CONFLICT(item_id, league_id, source_id) DO UPDATE SET category_id = excluded.category_id, \
-         primary_value = excluded.primary_value, reference_currency = excluded.reference_currency, \
-         listing_count = excluded.listing_count, observed_at = excluded.observed_at",
+         primary_value = CASE WHEN excluded.observed_at >= current_market_prices.observed_at THEN excluded.primary_value ELSE current_market_prices.primary_value END, \
+         reference_currency = CASE WHEN excluded.observed_at >= current_market_prices.observed_at THEN excluded.reference_currency ELSE current_market_prices.reference_currency END, \
+         listing_count = CASE WHEN excluded.observed_at >= current_market_prices.observed_at THEN excluded.listing_count ELSE current_market_prices.listing_count END, \
+         observed_at = MAX(current_market_prices.observed_at, excluded.observed_at)",
     )
     .bind(&observation.item_id)
     .bind(&league.id)
@@ -535,6 +942,32 @@ async fn upsert_current_price(
     .bind(&observation.reference_currency)
     .bind(observation.listing_count)
     .bind(retrieved_at)
+    .execute(&mut **tx)
+    .await?;
+    Ok(())
+}
+
+async fn insert_price_snapshot(
+    tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
+    job_id: i64,
+    league: &League,
+    category: &MarketCategory,
+    observation: &MarketObservation,
+    observed_at: i64,
+) -> Result<(), AppError> {
+    sqlx::query(
+        "INSERT OR IGNORE INTO market_price_snapshots \
+         (item_id, league_id, source_id, category_id, primary_value, reference_currency, listing_count, source_observed_at, collection_job_id) \
+         VALUES (?, ?, 'poe_ninja', ?, ?, ?, ?, ?, ?)",
+    )
+    .bind(&observation.item_id)
+    .bind(&league.id)
+    .bind(&category.id)
+    .bind(observation.primary_value)
+    .bind(&observation.reference_currency)
+    .bind(observation.listing_count)
+    .bind(observed_at)
+    .bind(job_id)
     .execute(&mut **tx)
     .await?;
     Ok(())
@@ -551,10 +984,15 @@ async fn upsert_currency_rate(
          secondary_reference_currency, exchange_rate, primary_value, volume_primary_value, max_volume_currency, max_volume_rate, observed_at) \
          VALUES (?, ?, 'poe_ninja', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, strftime('%Y-%m-%dT%H:%M:%fZ', ?, 'unixepoch')) \
          ON CONFLICT(currency_id, league_id, source_id, category_id) DO UPDATE SET item_id = excluded.item_id, \
-         currency_name = excluded.currency_name, reference_currency = excluded.reference_currency, \
-         secondary_reference_currency = excluded.secondary_reference_currency, exchange_rate = excluded.exchange_rate, \
-         primary_value = excluded.primary_value, volume_primary_value = excluded.volume_primary_value, \
-         max_volume_currency = excluded.max_volume_currency, max_volume_rate = excluded.max_volume_rate, observed_at = excluded.observed_at",
+         currency_name = CASE WHEN excluded.observed_at >= currency_rates.observed_at THEN excluded.currency_name ELSE currency_rates.currency_name END, \
+         reference_currency = CASE WHEN excluded.observed_at >= currency_rates.observed_at THEN excluded.reference_currency ELSE currency_rates.reference_currency END, \
+         secondary_reference_currency = CASE WHEN excluded.observed_at >= currency_rates.observed_at THEN excluded.secondary_reference_currency ELSE currency_rates.secondary_reference_currency END, \
+         exchange_rate = CASE WHEN excluded.observed_at >= currency_rates.observed_at THEN excluded.exchange_rate ELSE currency_rates.exchange_rate END, \
+         primary_value = CASE WHEN excluded.observed_at >= currency_rates.observed_at THEN excluded.primary_value ELSE currency_rates.primary_value END, \
+         volume_primary_value = CASE WHEN excluded.observed_at >= currency_rates.observed_at THEN excluded.volume_primary_value ELSE currency_rates.volume_primary_value END, \
+         max_volume_currency = CASE WHEN excluded.observed_at >= currency_rates.observed_at THEN excluded.max_volume_currency ELSE currency_rates.max_volume_currency END, \
+         max_volume_rate = CASE WHEN excluded.observed_at >= currency_rates.observed_at THEN excluded.max_volume_rate ELSE currency_rates.max_volume_rate END, \
+         observed_at = MAX(currency_rates.observed_at, excluded.observed_at)",
     )
     .bind(&rate.item_id)
     .bind(&league.id)
@@ -569,6 +1007,38 @@ async fn upsert_currency_rate(
     .bind(&rate.max_volume_currency)
     .bind(rate.max_volume_rate)
     .bind(retrieved_at)
+    .execute(&mut **tx)
+    .await?;
+    Ok(())
+}
+
+async fn insert_currency_snapshot(
+    tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
+    job_id: i64,
+    league: &League,
+    rate: &CurrencyRateObservation,
+    observed_at: i64,
+) -> Result<(), AppError> {
+    sqlx::query(
+        "INSERT OR IGNORE INTO currency_rate_snapshots \
+         (currency_id, currency_name, item_id, league_id, source_id, category_id, reference_currency, \
+          secondary_reference_currency, exchange_rate, primary_value, volume_primary_value, max_volume_currency, max_volume_rate, source_observed_at, collection_job_id) \
+         VALUES (?, ?, ?, ?, 'poe_ninja', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+    )
+    .bind(&rate.currency_id)
+    .bind(&rate.currency_name)
+    .bind(&rate.item_id)
+    .bind(&league.id)
+    .bind(&rate.category_id)
+    .bind(&rate.reference_currency)
+    .bind(&rate.secondary_reference_currency)
+    .bind(rate.exchange_rate)
+    .bind(rate.primary_value)
+    .bind(rate.volume_primary_value)
+    .bind(&rate.max_volume_currency)
+    .bind(rate.max_volume_rate)
+    .bind(observed_at)
+    .bind(job_id)
     .execute(&mut **tx)
     .await?;
     Ok(())
@@ -595,4 +1065,27 @@ async fn insert_log(
     .execute(&mut **tx)
     .await?;
     Ok(())
+}
+
+async fn retention_cutoff(
+    pool: &SqlitePool,
+    policy: &RetentionPolicy,
+) -> Result<Option<i64>, AppError> {
+    if policy.unit == "unlimited" {
+        return Ok(None);
+    }
+    if !(1..=3650).contains(&policy.amount)
+        || !matches!(policy.unit.as_str(), "days" | "months" | "years")
+    {
+        return Err(AppError::InvalidSetting(
+            "invalid historical retention policy".into(),
+        ));
+    }
+    let modifier = format!("-{} {}", policy.amount, policy.unit);
+    Ok(
+        sqlx::query_scalar::<_, Option<i64>>("SELECT CAST(strftime('%s', 'now', ?) AS INTEGER)")
+            .bind(modifier)
+            .fetch_one(pool)
+            .await?,
+    )
 }

@@ -22,7 +22,7 @@ Implement documented poe.ninja PoE2 adapter, dynamic league/category discovery, 
 
 ## Phase 03 — Historical store and analytics
 
-Implement immutable snapshots, current prices, indexes, currency rates, transaction boundaries, retention preview/cleanup, backup/restore, and Rust movement/average/volatility calculations. Document observation windows and missing-data rules. Verify calculations and retention invariants.
+**Implementation record:** Delivered on `feature/phase-03-historical-analytics`. Migration 0003 adds immutable snapshots and retention settings; collection records source timestamps transactionally; Rust calculates movement, rolling averages, and sample log-return volatility; the Analytics view and retention controls use typed Tauri commands. Methodology, historical storage, retention, and verification are documented in the Phase 03 completion report. Backup/restore remains a later implementation item.
 
 ## Phase 04 — MCP service, tools, resources
 

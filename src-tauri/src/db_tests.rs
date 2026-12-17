@@ -20,17 +20,18 @@ fn temporary_database_path(label: &str) -> std::path::PathBuf {
 async fn fresh_database_initializes_and_repeated_initialization_is_safe() {
     let path = temporary_database_path("fresh");
     let database = Database::connect(&path).await.expect("initialize database");
-    assert_eq!(database.applied_migrations().await.unwrap(), 2);
+    assert_eq!(database.applied_migrations().await.unwrap(), 3);
     let defaults = database.settings().await.unwrap();
     assert!(defaults.contains(&("deployment_mode".into(), "standalone".into())));
     assert!(defaults.contains(&("log_level".into(), "info".into())));
     assert!(defaults.contains(&("collection_interval_minutes".into(), "60".into())));
+    assert!(defaults.contains(&("history_retention_unit".into(), "unlimited".into())));
     assert_eq!(database.market_categories(false).await.unwrap().len(), 24);
     drop(database);
 
     let reopened = Database::connect(&path).await.expect("reopen database");
-    assert_eq!(reopened.applied_migrations().await.unwrap(), 2);
-    assert_eq!(reopened.settings().await.unwrap().len(), 10);
+    assert_eq!(reopened.applied_migrations().await.unwrap(), 3);
+    assert_eq!(reopened.settings().await.unwrap().len(), 12);
     drop(reopened);
     let _ = std::fs::remove_file(&path);
     let _ = std::fs::remove_file(path.with_extension("sqlite3-wal"));
@@ -64,7 +65,7 @@ async fn phase_one_database_migrates_without_losing_existing_settings() {
     let database = Database::connect(&path)
         .await
         .expect("apply Phase 02 migration");
-    assert_eq!(database.applied_migrations().await.unwrap(), 2);
+    assert_eq!(database.applied_migrations().await.unwrap(), 3);
     assert!(database
         .settings()
         .await
@@ -72,6 +73,90 @@ async fn phase_one_database_migrates_without_losing_existing_settings() {
         .contains(&("user_note".into(), "keep me".into())));
     assert_eq!(database.market_categories(false).await.unwrap().len(), 24);
     drop(database);
+    let _ = std::fs::remove_file(&path);
+    let _ = std::fs::remove_file(path.with_extension("sqlite3-wal"));
+    let _ = std::fs::remove_file(path.with_extension("sqlite3-shm"));
+}
+
+#[tokio::test]
+async fn phase_two_database_upgrade_preserves_current_values_and_repairs_cached_timestamp() {
+    let path = temporary_database_path("phase-two");
+    let options = sqlx::sqlite::SqliteConnectOptions::new()
+        .filename(&path)
+        .create_if_missing(true)
+        .foreign_keys(true);
+    let pool = sqlx::SqlitePool::connect_with(options).await.unwrap();
+    let phase_two = sqlx::migrate::Migrator {
+        migrations: Cow::Owned(
+            MIGRATOR
+                .iter()
+                .filter(|migration| migration.version <= 2)
+                .cloned()
+                .collect(),
+        ),
+        ignore_missing: false,
+        locking: true,
+        no_tx: false,
+    };
+    phase_two.run(&pool).await.unwrap();
+    sqlx::query("INSERT INTO leagues (league_id, name) VALUES ('League One', 'League One')")
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query("INSERT INTO collection_jobs (source_id, league_id, started_at, status) VALUES ('poe_ninja', 'League One', '2023-11-14T22:13:20Z', 'completed')")
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query("INSERT INTO market_items (item_id, item_name, category_id) VALUES ('stash:UniqueWeapons:test', 'Test Sword', 'unique_weapons')")
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query("INSERT INTO current_market_prices (item_id, league_id, source_id, category_id, primary_value, observed_at) VALUES ('stash:UniqueWeapons:test', 'League One', 'poe_ninja', 'unique_weapons', 12.5, '2023-11-14T22:13:30Z')")
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query("INSERT INTO http_response_cache (cache_key, response_body, expires_at, fetched_at, last_checked_at) VALUES ('poe_ninja:stash:League One:UniqueWeapons', '{}', 1700000600, 1700000000, 1700000030)")
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query("INSERT INTO app_settings (key, value) VALUES ('user_note', 'keep me')")
+        .execute(&pool)
+        .await
+        .unwrap();
+    MIGRATOR.run(&pool).await.unwrap();
+    let preserved_value: f64 = sqlx::query_scalar("SELECT primary_value FROM current_market_prices WHERE item_id = 'stash:UniqueWeapons:test'")
+        .fetch_one(&pool).await.unwrap();
+    let corrected_time: String = sqlx::query_scalar(
+        "SELECT observed_at FROM current_market_prices WHERE item_id = 'stash:UniqueWeapons:test'",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    let retained_setting: String =
+        sqlx::query_scalar("SELECT value FROM app_settings WHERE key = 'user_note'")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(preserved_value, 12.5);
+    assert_eq!(corrected_time, "2023-11-14T22:13:20.000Z");
+    assert_eq!(retained_setting, "keep me");
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM market_price_snapshots")
+            .fetch_one(&pool)
+            .await
+            .unwrap(),
+        0
+    );
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>(
+            "SELECT COUNT(*) FROM app_settings WHERE key LIKE 'history_retention_%'"
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap(),
+        2
+    );
+    pool.close().await;
     let _ = std::fs::remove_file(&path);
     let _ = std::fs::remove_file(path.with_extension("sqlite3-wal"));
     let _ = std::fs::remove_file(path.with_extension("sqlite3-shm"));
@@ -95,6 +180,102 @@ async fn settings_survive_database_reopen() {
         .contains(&("theme".into(), "dark".into())));
     drop(reopened);
     let _ = std::fs::remove_file(path);
+}
+
+#[tokio::test]
+async fn retention_preview_requires_confirmation_and_only_removes_old_snapshots() {
+    use crate::sources::{MarketObservation, MarketOverview, SourceFetchMetadata};
+    let path = temporary_database_path("retention");
+    let database = Database::connect(&path).await.unwrap();
+    let league = crate::sources::League {
+        id: "Retention League".into(),
+        name: "Retention League".into(),
+        active: true,
+    };
+    database
+        .discover_leagues(std::slice::from_ref(&league))
+        .await
+        .unwrap();
+    let category = database
+        .market_categories(false)
+        .await
+        .unwrap()
+        .into_iter()
+        .find(|row| row.id == "unique_weapons")
+        .unwrap();
+    let job = database.start_job(Some(&league.id)).await.unwrap().unwrap();
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs() as i64;
+    let item_id = "stash:UniqueWeapons:retention";
+    let overview = MarketOverview {
+        observations: vec![MarketObservation {
+            item_id: item_id.into(),
+            name: "Retention item".into(),
+            base_type: None,
+            category_id: category.id.clone(),
+            details_id: None,
+            primary_value: 7.0,
+            reference_currency: None,
+            listing_count: None,
+            metadata_json: None,
+        }],
+        currency_rates: vec![],
+        reference_currency: None,
+        retrieved_at: now,
+    };
+    database
+        .persist_overview(
+            job,
+            &league,
+            &category,
+            &overview,
+            SourceFetchMetadata {
+                http_status: 200,
+                from_cache: false,
+                not_modified: false,
+                source_observed_at: now,
+                last_checked_at: now,
+            },
+        )
+        .await
+        .unwrap();
+    database
+        .finish_job(job, "completed", 1, 1, None)
+        .await
+        .unwrap();
+    database
+        .set_setting("history_retention_unit", "days")
+        .await
+        .unwrap();
+    database
+        .set_setting("history_retention_amount", "1")
+        .await
+        .unwrap();
+    assert!(database.cleanup_historical_snapshots(false).await.is_err());
+    let preview = database.retention_preview().await.unwrap();
+    assert_eq!(preview.price_snapshots_to_delete, 0);
+    assert_eq!(
+        database
+            .cleanup_historical_snapshots(true)
+            .await
+            .unwrap()
+            .total_deleted,
+        0
+    );
+    assert_eq!(database.current_price_count().await.unwrap(), 1);
+    assert_eq!(database.price_snapshot_count().await.unwrap(), 1);
+    assert!(database
+        .retention_preview()
+        .await
+        .unwrap()
+        .last_cleanup_at
+        .is_some());
+    drop(database);
+    let _ = std::fs::remove_file(&path);
+    let _ = std::fs::remove_file(path.with_extension("sqlite3-wal"));
+    let _ = std::fs::remove_file(path.with_extension("sqlite3-shm"));
 }
 
 #[tokio::test]

@@ -8,6 +8,12 @@ Phase 05 merge into `main`: `ea0d3e7` (`merge: integrate Phase 05 permissions an
 
 Phase 06 implementation commit: `3bc4fb617cc2513902232bb7c0e6861ee7073d84` (`feat: implement market dashboard and explorer`)
 
+## Targeted data-integrity corrections
+
+- Market Explorer now rejects minimum/maximum valuation filters and lowest/highest valuation sorting unless one reference currency is selected. The error explains that a denomination is required. The UI disables those two sort options, explains the requirement, and resets a price sort to item name if the user returns to All currencies. Name, listing-count, and observation-time sorts remain available.
+- Dashboard current-rate counts, category counts, latest valid rate time, and currency summary now use the conversion service rule: rate is finite and strictly greater than zero. The collected current rate rows and historical snapshots remain unchanged.
+- Regression coverage uses simultaneous divine and chaos item prices to prove cross-denomination sorting/bounds are rejected, verifies non-price sorts remain available, and covers zero, missing, infinite, negative (rejected by the existing schema), and valid positive exchange rates. Newer invalid rates do not affect counts, categories, currency summary, or latest-valid time.
+
 ## Delivered
 
 ### Overview dashboard
@@ -38,12 +44,12 @@ The Windows Tauri development app was launched against a disposable SQLite fixtu
 ## Verification
 
 - `npm ci`: passed earlier in this Phase 06 work; package manifests were not changed.
-- `npm test`: 9 passed across 4 files.
+- `npm test`: 10 passed across 5 files.
 - `npm run build`: passed; Vite reported the existing advisory that the main minified chunk is larger than 500 kB.
 - `cargo +stable fmt --manifest-path src-tauri/Cargo.toml --all`: passed.
-- `cargo +stable test --manifest-path src-tauri/Cargo.toml --all-targets --locked --offline -- --test-threads=1`: 51 unit tests and 2 integration tests passed.
+- `cargo +stable test --manifest-path src-tauri/Cargo.toml --all-targets --locked --offline -- --test-threads=1`: 52 unit tests and 2 integration tests passed.
 - `cargo +stable check --manifest-path src-tauri/Cargo.toml --all-targets --locked --offline`: passed.
-- Windows Tauri development launch: passed; the app window opened and the new dashboard/explorer queries rendered fixture data.
+- Windows Tauri development launch: passed; the app opened from the Phase 06 fixture database after the targeted corrections.
 - `cargo +stable build --manifest-path src-tauri/Cargo.toml --release --locked --offline` with `CARGO_TARGET_DIR` set to a temporary isolated path: passed (`Finished release profile`).
 
 An initial parallel Rust test run hit the existing timing-sensitive `collection::tests::cancellation_finishes_active_job_and_stops_inflight_source_work` test; it passed in both serial full-suite runs. An initial release build in the repository target directory could not replace `thoth-mcp.exe` because two pre-existing `thoth-mcp.exe` processes held it open. The isolated release build passed; those service processes were left running.
@@ -59,7 +65,7 @@ An initial parallel Rust test run hit the existing timing-sensitive `collection:
 
 - Backend: `src-tauri/src/dashboard/`, `src-tauri/src/market_explorer/`, `src-tauri/src/commands.rs`, `src-tauri/src/lib.rs`.
 - Existing service integration: `src-tauri/src/analytics/mod.rs`, `src-tauri/src/conversion/mod.rs`.
-- Frontend: `src/features/dashboard/`, `src/features/market-explorer/`, `src/app/App.tsx`, `src/app/App.test.tsx`, `src/features/analytics/AnalyticsPage.tsx`, `src/features/valuation/ValuationPage.tsx`.
+- Frontend: `src/features/dashboard/`, `src/features/market-explorer/`, `src/features/market-explorer/MarketExplorerPage.test.tsx`, `src/app/App.tsx`, `src/app/App.test.tsx`, `src/features/analytics/AnalyticsPage.tsx`, `src/features/valuation/ValuationPage.tsx`.
 - Documentation: `README.md`, `CHANGELOG.md`, `docs/architecture.md`, `docs/implementation-plan.md`, `docs/repository-structure.md`, `docs/dashboard.md`, `docs/market-explorer.md`, `docs/market-query-model.md`, this report.
 
 Phase 06 is complete on its feature branch. It has not been merged to `main`; Phase 07 has not started.

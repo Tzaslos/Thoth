@@ -130,13 +130,14 @@ async fn explorer_filters_search_sorts_paginates_and_uses_indexed_league_categor
 
     let mut page = filters();
     page.sort_by = Some("highestValue".into());
+    page.reference_currency = Some("divine".into());
     page.sort_direction = Some("desc".into());
     page.page_size = Some(1);
     page.page = Some(1);
     let first = service.search(page.clone()).await.unwrap();
     assert_eq!(first.page_size, 1);
-    assert_eq!(first.total_records, 3);
-    assert_eq!(first.total_pages, 3);
+    assert_eq!(first.total_records, 2);
+    assert_eq!(first.total_pages, 2);
     assert_eq!(first.items[0].item_id, "item:weapon:b");
     page.page = Some(2);
     assert_eq!(
@@ -159,6 +160,74 @@ async fn explorer_filters_search_sorts_paginates_and_uses_indexed_league_categor
     let mut maximum = filters();
     maximum.page_size = Some(500);
     assert_eq!(service.search(maximum).await.unwrap().page_size, 100);
+    drop(service);
+    drop(database);
+    clean(&path).await;
+}
+
+#[tokio::test]
+async fn valuation_sort_and_bounds_require_one_reference_currency() {
+    let path = test_path();
+    let database = Database::connect(&path).await.unwrap();
+    sqlx::query("INSERT INTO leagues(league_id,name) VALUES('Explorer League','Explorer League')")
+        .execute(&database.pool)
+        .await
+        .unwrap();
+    add_item(
+        &database,
+        "item:currency:divine",
+        "Divine Item",
+        "Runic Fork",
+        "unique_weapons",
+        20.0,
+        "divine",
+        12,
+        "2026-12-17T12:00:00Z",
+    )
+    .await;
+    add_item(
+        &database,
+        "item:currency:chaos",
+        "Chaos Item",
+        "Broad Sword",
+        "unique_weapons",
+        500.0,
+        "chaos",
+        4,
+        "2026-12-16T12:00:00Z",
+    )
+    .await;
+    let service = MarketExplorerService::new(database.clone());
+
+    for sort_by in ["lowestValue", "highestValue"] {
+        let mut query = filters();
+        query.sort_by = Some(sort_by.into());
+        let error = service.search(query).await.unwrap_err().to_string();
+        assert!(error.contains("select a reference currency"), "{error}");
+    }
+    for (min_value, max_value) in [(Some(10.0), None), (None, Some(100.0))] {
+        let mut query = filters();
+        query.min_value = min_value;
+        query.max_value = max_value;
+        let error = service.search(query).await.unwrap_err().to_string();
+        assert!(error.contains("select a reference currency"), "{error}");
+    }
+
+    for sort_by in ["name", "highestListings", "lowestListings", "recent"] {
+        let mut query = filters();
+        query.sort_by = Some(sort_by.into());
+        assert_eq!(service.search(query).await.unwrap().total_records, 2);
+    }
+
+    let mut same_currency = filters();
+    same_currency.reference_currency = Some("divine".into());
+    same_currency.sort_by = Some("highestValue".into());
+    same_currency.min_value = Some(15.0);
+    assert_eq!(
+        service.search(same_currency).await.unwrap().total_records,
+        1
+    );
+
     drop(service);
     drop(database);
     clean(&path).await;

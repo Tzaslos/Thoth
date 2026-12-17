@@ -9,6 +9,7 @@ use crate::{
 };
 
 const STALE_SECONDS: i64 = 24 * 60 * 60;
+const VALID_RATE_PREDICATE: &str = "typeof(exchange_rate) IN ('integer','real') AND exchange_rate > 0 AND exchange_rate <= 1.7976931348623157e308";
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -106,11 +107,15 @@ impl DashboardService {
         let latest_item_observation_at: Option<i64> = sqlx::query_scalar("SELECT MAX(CAST(strftime('%s', observed_at) AS INTEGER)) FROM current_market_prices WHERE league_id = ? AND category_id IN (SELECT category_id FROM market_categories WHERE collection_type='stash')")
             .bind(league_id).fetch_one(&self.database.pool).await?;
 
-        let valid_currency_rate_count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM currency_rates WHERE league_id=? AND exchange_rate IS NOT NULL AND exchange_rate >= 0 AND exchange_rate < 1.0e308")
+        let valid_currency_rate_count: i64 = sqlx::query_scalar(&format!(
+            "SELECT COUNT(*) FROM currency_rates WHERE league_id=? AND {VALID_RATE_PREDICATE}"
+        ))
+        .bind(league_id)
+        .fetch_one(&self.database.pool)
+        .await?;
+        let currency_category_count: i64 = sqlx::query_scalar(&format!("SELECT COUNT(DISTINCT category_id) FROM currency_rates WHERE league_id=? AND {VALID_RATE_PREDICATE}"))
             .bind(league_id).fetch_one(&self.database.pool).await?;
-        let currency_category_count: i64 = sqlx::query_scalar("SELECT COUNT(DISTINCT category_id) FROM currency_rates WHERE league_id=? AND exchange_rate IS NOT NULL AND exchange_rate >= 0 AND exchange_rate < 1.0e308")
-            .bind(league_id).fetch_one(&self.database.pool).await?;
-        let latest_currency_observation_at: Option<i64> = sqlx::query_scalar("SELECT MAX(CAST(strftime('%s', observed_at) AS INTEGER)) FROM currency_rates WHERE league_id=? AND exchange_rate IS NOT NULL AND exchange_rate >= 0 AND exchange_rate < 1.0e308")
+        let latest_currency_observation_at: Option<i64> = sqlx::query_scalar(&format!("SELECT MAX(CAST(strftime('%s', observed_at) AS INTEGER)) FROM currency_rates WHERE league_id=? AND {VALID_RATE_PREDICATE}"))
             .bind(league_id).fetch_one(&self.database.pool).await?;
         let price_snapshot_count: i64 =
             sqlx::query_scalar("SELECT COUNT(*) FROM market_price_snapshots WHERE league_id=?")
@@ -327,7 +332,7 @@ impl DashboardService {
         league_id: &str,
     ) -> Result<Vec<DashboardCurrency>, AppError> {
         validate_league_id(league_id)?;
-        let mut rows = sqlx::query_as::<_, (String, String, String, Option<f64>, String, f64, Option<f64>, Option<String>, Option<f64>, i64)>("SELECT currency_id,currency_name,category_id,exchange_rate,reference_currency,primary_value,volume_primary_value,max_volume_currency,max_volume_rate,CAST(strftime('%s',observed_at) AS INTEGER) FROM currency_rates WHERE league_id=? AND exchange_rate IS NOT NULL AND exchange_rate>=0 AND exchange_rate<1.0e308 ORDER BY COALESCE(volume_primary_value,0) DESC, currency_name LIMIT 48")
+        let mut rows = sqlx::query_as::<_, (String, String, String, Option<f64>, String, f64, Option<f64>, Option<String>, Option<f64>, i64)>(&format!("SELECT currency_id,currency_name,category_id,exchange_rate,reference_currency,primary_value,volume_primary_value,max_volume_currency,max_volume_rate,CAST(strftime('%s',observed_at) AS INTEGER) FROM currency_rates WHERE league_id=? AND {VALID_RATE_PREDICATE} ORDER BY COALESCE(volume_primary_value,0) DESC, currency_name LIMIT 48"))
             .bind(league_id).fetch_all(&self.database.pool).await?;
         let mut seen = std::collections::HashSet::new();
         rows.retain(|row| seen.insert((row.0.clone(), row.2.clone())));

@@ -104,23 +104,100 @@ async fn dashboard_reports_empty_and_populated_league_counts_and_freshness() {
             .bind(item_id).bind(value).bind(reference).bind(now_seconds()).bind(recent_job)
             .execute(&database.pool).await.unwrap();
     }
-    sqlx::query("INSERT INTO market_items(item_id,item_name,category_id) VALUES('exchange:currency:valid','Valid Orb','currency'),('exchange:fragments:infinite','Infinite Orb','fragments')")
-        .execute(&database.pool).await.unwrap();
-    sqlx::query("INSERT INTO currency_rates(item_id,league_id,source_id,category_id,currency_id,currency_name,reference_currency,exchange_rate,primary_value,observed_at) VALUES('exchange:currency:valid','Dashboard League','poe_ninja','currency','valid','Valid Orb','divine',1.5,1,strftime('%Y-%m-%dT%H:%M:%SZ','now'))")
-        .execute(&database.pool).await.unwrap();
-    sqlx::query("INSERT INTO currency_rates(item_id,league_id,source_id,category_id,currency_id,currency_name,reference_currency,exchange_rate,primary_value,observed_at) VALUES('exchange:fragments:infinite','Dashboard League','poe_ninja','fragments','infinite','Infinite Orb','divine',1.0e999,1,strftime('%Y-%m-%dT%H:%M:%SZ','now'))")
-        .execute(&database.pool).await.unwrap();
+    sqlx::query(
+        "INSERT INTO market_items(item_id,item_name,category_id) VALUES
+        ('exchange:currency:valid','Valid Orb','currency'),
+        ('exchange:fragments:valid','Valid Fragment Orb','fragments'),
+        ('exchange:abyss:zero','Zero Rate Orb','abyss'),
+        ('exchange:essences:missing','Missing Rate Orb','essences'),
+        ('exchange:runes:infinite','Infinite Rate Orb','runes'),
+        ('exchange:idols:negative','Negative Rate Orb','idols')",
+    )
+    .execute(&database.pool)
+    .await
+    .unwrap();
+    for (item_id, category, currency_id, currency_name, rate, observed_at) in [
+        (
+            "exchange:currency:valid",
+            "currency",
+            "valid",
+            "Valid Orb",
+            Some(1.5),
+            "strftime('%Y-%m-%dT%H:%M:%SZ','now')",
+        ),
+        (
+            "exchange:fragments:valid",
+            "fragments",
+            "valid-fragment",
+            "Valid Fragment Orb",
+            Some(0.5),
+            "strftime('%Y-%m-%dT%H:%M:%SZ','now')",
+        ),
+        (
+            "exchange:abyss:zero",
+            "abyss",
+            "zero",
+            "Zero Rate Orb",
+            Some(0.0),
+            "'2999-01-01T00:00:00Z'",
+        ),
+        (
+            "exchange:essences:missing",
+            "essences",
+            "missing",
+            "Missing Rate Orb",
+            None,
+            "'2999-01-02T00:00:00Z'",
+        ),
+        (
+            "exchange:runes:infinite",
+            "runes",
+            "infinite",
+            "Infinite Rate Orb",
+            Some(f64::INFINITY),
+            "'2999-01-03T00:00:00Z'",
+        ),
+    ] {
+        let query = format!("INSERT INTO currency_rates(item_id,league_id,source_id,category_id,currency_id,currency_name,reference_currency,exchange_rate,primary_value,observed_at) VALUES(?,'Dashboard League','poe_ninja',?,?,?, 'divine',?,1,{observed_at})");
+        sqlx::query(&query)
+            .bind(item_id)
+            .bind(category)
+            .bind(currency_id)
+            .bind(currency_name)
+            .bind(rate)
+            .execute(&database.pool)
+            .await
+            .unwrap();
+    }
+    let negative_rate = sqlx::query("INSERT INTO currency_rates(item_id,league_id,source_id,category_id,currency_id,currency_name,reference_currency,exchange_rate,primary_value,observed_at) VALUES('exchange:idols:negative','Dashboard League','poe_ninja','idols','negative','Negative Rate Orb','divine',-1,1,'2999-01-04T00:00:00Z')")
+        .execute(&database.pool).await;
+    assert!(
+        negative_rate.is_err(),
+        "the schema must reject negative rates"
+    );
+    let expected_latest_valid_rate_at: i64 = sqlx::query_scalar("SELECT MAX(CAST(strftime('%s',observed_at) AS INTEGER)) FROM currency_rates WHERE currency_id IN ('valid','valid-fragment')")
+        .fetch_one(&database.pool).await.unwrap();
 
     let summary = service.summary("Dashboard League").await.unwrap();
     assert_eq!(summary.item_count, 2);
     assert_eq!(summary.stash_category_count, 1);
-    assert_eq!(summary.valid_currency_rate_count, 1);
-    assert_eq!(summary.currency_category_count, 1);
+    assert_eq!(summary.valid_currency_rate_count, 2);
+    assert_eq!(summary.currency_category_count, 2);
+    assert_eq!(
+        summary.latest_currency_observation_at,
+        Some(expected_latest_valid_rate_at)
+    );
     let currency_summary = service.currency_summary("Dashboard League").await.unwrap();
-    assert_eq!(currency_summary.len(), 1);
-    assert_eq!(currency_summary[0].current_exchange_rate, Some(1.5));
-    assert_eq!(currency_summary[0].reference_currency, "divine");
-    assert_eq!(currency_summary[0].analytics.latest_exchange_rate, None);
+    assert_eq!(currency_summary.len(), 2);
+    assert!(currency_summary.iter().all(|row| row
+        .current_exchange_rate
+        .is_some_and(|rate| rate.is_finite() && rate > 0.0)));
+    assert!(currency_summary
+        .iter()
+        .any(|row| row.current_exchange_rate == Some(1.5) && row.reference_currency == "divine"));
+    assert!(currency_summary
+        .iter()
+        .any(|row| row.current_exchange_rate == Some(0.5) && row.reference_currency == "divine"));
     assert_eq!(summary.price_snapshot_count, 4);
     assert_eq!(summary.historical_item_count, 2);
     assert_eq!(

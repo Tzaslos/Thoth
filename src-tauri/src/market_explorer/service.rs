@@ -143,6 +143,15 @@ impl MarketExplorerService {
                 "unsupported market explorer sort".into(),
             ));
         }
+        if filters.reference_currency.is_none()
+            && (matches!(sort_by, "lowestValue" | "highestValue")
+                || min_value.is_some()
+                || max_value.is_some())
+        {
+            return Err(AppError::InvalidSetting(
+                "select a reference currency before sorting or filtering by valuation".into(),
+            ));
+        }
         if !matches!(sort_direction, "asc" | "desc") {
             return Err(AppError::InvalidSetting(
                 "sort direction must be asc or desc".into(),

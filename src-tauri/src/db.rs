@@ -25,7 +25,7 @@ static MIGRATOR: sqlx::migrate::Migrator = sqlx::migrate!();
 
 #[derive(Clone)]
 pub struct Database {
-    pool: SqlitePool,
+    pub(crate) pool: SqlitePool,
 }
 
 #[derive(Debug, Clone)]
@@ -128,6 +128,18 @@ impl Database {
 
         let pool = SqlitePool::connect_with(options).await?;
         MIGRATOR.run(&pool).await?;
+
+        if let Some(days) = sqlx::query_scalar::<_, String>(
+            "SELECT value FROM app_settings WHERE key='security_audit_retention_days'",
+        )
+        .fetch_optional(&pool)
+        .await?
+        .and_then(|value| value.parse::<u32>().ok())
+        .filter(|days| (7..=3650).contains(days))
+        {
+            sqlx::query("DELETE FROM network_audit WHERE recorded_at < strftime('%Y-%m-%dT%H:%M:%fZ','now', ?)")
+                .bind(format!("-{days} days")).execute(&pool).await?;
+        }
 
         sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM app_settings")
             .fetch_one(&pool)

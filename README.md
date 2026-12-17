@@ -4,7 +4,7 @@ Local-first market intelligence for Path of Exile 2. THOTH owns market collectio
 
 ## Project status
 
-Phase 04 adds a standalone read-only MCP server over stdio or loopback Streamable HTTP, plus current and historical valuation conversion. The minimum Rust version is 1.88.0.
+Phase 05 implementation is on `feature/phase-05-permissions-security`; it builds on the Phase 04 MCP server with client identity, permissions, authentication, network approvals and desktop management. Phase 05 is not merged to `main`. The minimum Rust version remains 1.88.0.
 
 ## Prerequisites
 
@@ -48,7 +48,9 @@ The desktop Settings page controls poe.ninja, automatic collection, interval, co
 
 For collection without the desktop window, build the service binary with `cargo build --release --manifest-path src-tauri/Cargo.toml --bin thoth-service`, then launch `src-tauri/target/release/thoth-service.exe`. Run one complete configured cycle with `--once`; run a controlled endpoint check with `--live-check`. The service shares the database selected by `THOTH_DATABASE_PATH`, or the same per-user app-data database as the desktop on Windows. Do not run desktop and service against different database paths if they should share collection state.
 
-For AI clients, build `thoth-mcp` with `cargo build --release --manifest-path src-tauri/Cargo.toml --bin thoth-mcp`. Run `src-tauri/target/release/thoth-mcp.exe --stdio` for a client-managed process, or `--http` for a local endpoint at `http://127.0.0.1:13306/mcp` (port override: `THOTH_MCP_PORT`). MCP tools are read-only and use saved local data. See [MCP server](docs/mcp-server.md) and [client setup](docs/mcp-client-setup.md).
+For AI clients, build `thoth-mcp` with `cargo build --release --manifest-path src-tauri/Cargo.toml --bin thoth-mcp`. Run `src-tauri/target/release/thoth-mcp.exe --stdio` for a client-managed process, or `--http` for a local endpoint at `http://127.0.0.1:13306/mcp` (port override: `THOTH_MCP_PORT`). Read tools use saved local data. `request_market_refresh` may queue supported collection subject to the desktop network access policy. See [MCP server](docs/mcp-server.md) and [client setup](docs/mcp-client-setup.md).
+
+Phase 05 adds registered clients, per-client MCP permissions, individual HTTP bearer credentials, and AI refresh network policy. Configure these in **MCP Management** and **Permissions and Network Access**. HTTP access remains authenticated and loopback-only; scheduled collection keeps its independent settings. See the [security model](docs/security-model.md), [client permissions](docs/client-permissions.md), [network access policy](docs/network-access-policy.md), and [audit logging](docs/audit-logging.md).
 
 ## Checks
 
@@ -71,4 +73,9 @@ The frontend and Rust suites check navigation, local settings initialization/per
 - [MCP tools](docs/mcp-tools.md)
 - [Currency conversion](docs/currency-conversion.md)
 - [MCP client setup](docs/mcp-client-setup.md)
+- [Security model](docs/security-model.md)
+- [Client permissions](docs/client-permissions.md)
+- [Network access policy](docs/network-access-policy.md)
+- [Audit logging](docs/audit-logging.md)
+- [Phase 05 completion report](docs/phase-05-completion-report.md)
 - [Change log](CHANGELOG.md)

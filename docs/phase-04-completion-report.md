@@ -54,7 +54,7 @@ For Codex or another host supporting stdio, register the absolute `thoth-mcp.exe
 - MCP does not trigger collection or accept arbitrary network URLs. It reads the local database only.
 - Historical conversion requires retained snapshots and a compatible saved exchange observation. Phase 03 did not reconstruct history from before snapshot collection began.
 - Rates absent, invalid, or outside the supported freshness/matching window result in an unavailable/stale conversion; original valuations remain visible.
-- Watchlists and Phase 05 functionality remain deferred. Phase 05 was not started; Phase 04 is not merged to `main`.
+- Watchlists and Phase 05 functionality were deferred at the time of Phase 04 implementation. Phase 04 was subsequently merged to `main` as recorded in the follow-up below.
 
 ## Files changed
 
@@ -63,6 +63,10 @@ Added migration 0004; standalone `thoth-mcp` binary and MCP server module; conve
 ## Git result
 
 The feature branch is pushed to `origin`. Final implementation SHA and clean status are recorded in the delivery summary.
+
+## Follow-up: Phase 04 merge and Phase 05 branch
+
+Phase 04 plus the resource timestamp correction was merged to `main` using normal merge commit `2f5ce8ee6da172758dcc4051c9845b502d02b95b`, then pushed. The Phase 05 work branch was created from that main commit as `feature/phase-05-permissions-security`. Phase 05 changes are kept on that feature branch.
 
 ## Follow-up: Tauri npm/Rust version alignment
 

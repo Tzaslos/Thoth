@@ -1,9 +1,50 @@
+use sha2::{Digest, Sha256};
+use sqlx::{sqlite::SqliteConnectOptions, SqlitePool};
 use std::{
     io::Write,
     net::TcpListener,
     process::{Command, Stdio},
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
+
+const HTTP_TOKEN: &str = "phase05-http-test-bearer-token";
+
+async fn seed_client(
+    database: &std::path::Path,
+    client_id: &str,
+    client_type: &str,
+    permissions: &[&str],
+) {
+    let options = SqliteConnectOptions::new()
+        .filename(database)
+        .create_if_missing(true)
+        .foreign_keys(true);
+    let pool = SqlitePool::connect_with(options).await.unwrap();
+    sqlx::migrate!("./migrations").run(&pool).await.unwrap();
+    sqlx::query("INSERT INTO mcp_clients(client_id,display_name,client_type) VALUES(?,?,?)")
+        .bind(client_id)
+        .bind("Integration test")
+        .bind(client_type)
+        .execute(&pool)
+        .await
+        .unwrap();
+    for permission in permissions {
+        sqlx::query(
+            "INSERT INTO mcp_client_permissions(client_id,permission,allowed) VALUES(?,?,1)",
+        )
+        .bind(client_id)
+        .bind(permission)
+        .execute(&pool)
+        .await
+        .unwrap();
+    }
+    if client_type == "http" {
+        let hash: [u8; 32] = Sha256::digest(HTTP_TOKEN.as_bytes()).into();
+        sqlx::query("INSERT INTO client_credentials(credential_id,client_id,token_hash) VALUES('integration-credential',?,?)")
+            .bind(client_id).bind(hash.as_slice()).execute(&pool).await.unwrap();
+    }
+    pool.close().await;
+}
 
 fn temporary_database(label: &str) -> std::path::PathBuf {
     let unique = SystemTime::now()
@@ -57,12 +98,20 @@ fn protocol_requests() -> Vec<serde_json::Value> {
     ]
 }
 
-#[test]
-fn stdio_supports_initialization_tools_resources_and_keeps_stdout_protocol_only() {
+#[tokio::test]
+async fn stdio_supports_initialization_tools_resources_and_keeps_stdout_protocol_only() {
     let database = temporary_database("stdio");
+    seed_client(
+        &database,
+        "stdio-test",
+        "stdio",
+        &["market.read", "sources.read", "collection.status.read"],
+    )
+    .await;
     let mut child = Command::new(env!("CARGO_BIN_EXE_thoth-mcp"))
         .arg("--stdio")
         .env("THOTH_DATABASE_PATH", &database)
+        .env("THOTH_MCP_CLIENT_ID", "stdio-test")
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -139,6 +188,13 @@ fn stdio_supports_initialization_tools_resources_and_keeps_stdout_protocol_only(
 #[tokio::test]
 async fn streamable_http_initializes_and_serves_tools_and_resources_on_loopback() {
     let database = temporary_database("http");
+    seed_client(
+        &database,
+        "http-test",
+        "http",
+        &["market.read", "sources.read", "collection.status.read"],
+    )
+    .await;
     let probe = TcpListener::bind(("127.0.0.1", 0)).expect("reserve local port");
     let port = probe.local_addr().unwrap().port();
     drop(probe);
@@ -168,8 +224,19 @@ async fn streamable_http_initializes_and_serves_tools_and_resources_on_loopback(
         "MCP HTTP server did not bind to the loopback listener"
     );
 
+    let missing_auth = client
+        .post(&endpoint)
+        .header("origin", format!("http://127.0.0.1:{port}"))
+        .header("accept", "application/json, text/event-stream")
+        .json(&protocol_requests()[0])
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(missing_auth.status(), reqwest::StatusCode::UNAUTHORIZED);
+
     let init = client
         .post(&endpoint)
+        .bearer_auth(HTTP_TOKEN)
         .header("origin", format!("http://127.0.0.1:{port}"))
         .header("accept", "application/json, text/event-stream")
         .json(&protocol_requests()[0])
@@ -188,6 +255,7 @@ async fn streamable_http_initializes_and_serves_tools_and_resources_on_loopback(
         serde_json::json!({"jsonrpc":"2.0","method":"notifications/initialized"});
     let notification = client
         .post(&endpoint)
+        .bearer_auth(HTTP_TOKEN)
         .header("origin", format!("http://127.0.0.1:{port}"))
         .header("accept", "application/json, text/event-stream")
         .header("mcp-protocol-version", "2025-11-25")
@@ -200,6 +268,7 @@ async fn streamable_http_initializes_and_serves_tools_and_resources_on_loopback(
     let list = rpc(2, "tools/list", serde_json::json!({}));
     let response = client
         .post(&endpoint)
+        .bearer_auth(HTTP_TOKEN)
         .header("origin", format!("http://127.0.0.1:{port}"))
         .header("accept", "application/json, text/event-stream")
         .header("mcp-protocol-version", "2025-11-25")
@@ -222,6 +291,7 @@ async fn streamable_http_initializes_and_serves_tools_and_resources_on_loopback(
     );
     let response = client
         .post(&endpoint)
+        .bearer_auth(HTTP_TOKEN)
         .header("origin", format!("http://127.0.0.1:{port}"))
         .header("accept", "application/json, text/event-stream")
         .header("mcp-protocol-version", "2025-11-25")
@@ -241,6 +311,7 @@ async fn streamable_http_initializes_and_serves_tools_and_resources_on_loopback(
 
     let invalid_origin = client
         .post(&endpoint)
+        .bearer_auth(HTTP_TOKEN)
         .header("origin", "https://untrusted.example")
         .header("accept", "application/json, text/event-stream")
         .header("mcp-protocol-version", "2025-11-25")
@@ -253,6 +324,7 @@ async fn streamable_http_initializes_and_serves_tools_and_resources_on_loopback(
     let second_client = reqwest::Client::new();
     let call = second_client
         .post(&endpoint)
+        .bearer_auth(HTTP_TOKEN)
         .header("origin", format!("http://127.0.0.1:{port}"))
         .header("accept", "application/json, text/event-stream")
         .header("mcp-protocol-version", "2025-11-25")
@@ -270,6 +342,7 @@ async fn streamable_http_initializes_and_serves_tools_and_resources_on_loopback(
 
     let invalid_request = client
         .post(&endpoint)
+        .bearer_auth(HTTP_TOKEN)
         .header("origin", format!("http://127.0.0.1:{port}"))
         .header("accept", "application/json, text/event-stream")
         .header("mcp-protocol-version", "2025-11-25")

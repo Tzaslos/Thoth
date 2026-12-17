@@ -219,6 +219,8 @@ async fn repeated_exchange_collection_updates_current_rates_without_duplicates()
     let request = CollectionRequest {
         league_id: None,
         category_id: Some("currency".into()),
+        category_ids: None,
+        security_context: None,
     };
 
     let first = collector
@@ -254,6 +256,8 @@ async fn stash_prices_store_listings_and_survive_restart() {
     let request = CollectionRequest {
         league_id: None,
         category_id: Some("unique_weapons".into()),
+        category_ids: None,
+        security_context: None,
     };
     collector
         .collect_once(request.clone(), &CancellationToken::new())
@@ -473,6 +477,8 @@ async fn category_404_is_skipped_without_damaging_health() {
             CollectionRequest {
                 league_id: None,
                 category_id: Some("unique_flasks".into()),
+                category_ids: None,
+                security_context: None,
             },
             &CancellationToken::new(),
         )
@@ -534,6 +540,8 @@ async fn cancellation_finishes_active_job_and_stops_inflight_source_work() {
                 CollectionRequest {
                     league_id: None,
                     category_id: Some("unique_weapons".into()),
+                    category_ids: None,
+                    security_context: None,
                 },
                 &task_token,
             )
@@ -622,6 +630,8 @@ async fn empty_league_discovery_preserves_the_last_known_league() {
             CollectionRequest {
                 league_id: None,
                 category_id: Some("currency".into()),
+                category_ids: None,
+                security_context: None,
             },
             &CancellationToken::new(),
         )

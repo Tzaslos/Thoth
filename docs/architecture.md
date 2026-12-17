@@ -43,7 +43,7 @@ On the MinisForum, collection and MCP HTTP must continue when the optional deskt
 - External connections are HTTPS-only and constrained by domain allowlists, resolved-address checks, timeouts, response-size limits, rate limits, and audit records. Reject loopback/private-network destinations for externally supplied URLs; tool arguments should not accept arbitrary URLs at all.
 - Audit requesting client, source, endpoint, timestamp, permission decision, status, duration, and failure reason without recording credentials.
 
-The exact HTTP authentication mechanism, client registration format, and permission approval interaction remain implementation decisions. Resolve them in Phase 05 design before enabling remote service access; remote access stays disabled until then.
+Phase 05 resolves client identity through a registered `THOTH_MCP_CLIENT_ID` for stdio and a per-client bearer token for loopback HTTP. The Rust permission service gates every MCP tool and resource. Disabled, Ask and Approved sources modes apply only to AI initiated external requests; scheduled collection remains under its existing settings. The HTTP listener remains loopback-only.
 
 ## Collection and source handling
 

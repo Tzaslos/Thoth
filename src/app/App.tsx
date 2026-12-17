@@ -12,6 +12,8 @@ import {
   Gem,
   LayoutDashboard,
   LoaderCircle,
+  LockKeyhole,
+  GlobeLock,
   Search,
   Settings2,
   ShieldCheck,
@@ -27,6 +29,7 @@ import CollectionSettings from "../features/collection/CollectionSettings";
 import AnalyticsPage from "../features/analytics/AnalyticsPage";
 import RetentionSettings from "../features/analytics/RetentionSettings";
 import ValuationPage from "../features/valuation/ValuationPage";
+import SecurityPage from "../features/security/SecurityPage";
 
 type AppInfo = {
   version: string;
@@ -54,6 +57,8 @@ const navigation = [
   { label: "Valuation", icon: Gem },
   { label: "Watchlists", icon: Star },
   { label: "Collection", icon: Activity },
+  { label: "MCP Management", icon: LockKeyhole },
+  { label: "Permissions and Network Access", icon: GlobeLock },
 ];
 
 function App() {
@@ -183,6 +188,8 @@ function AppShell() {
             <ValuationPage selectedLeague={selectedLeague} preferredCurrency={settings.find((setting) => setting.key === "preferred_display_currency")?.value ?? ""} onSave={saveSetting} />
           ) : activePage === "Collection" ? (
             <CollectionPage />
+          ) : activePage === "MCP Management" || activePage === "Permissions and Network Access" ? (
+            <SecurityPage section={activePage === "MCP Management" ? "clients" : "network"} />
           ) : (
             <EmptyPage title={activePage} onBack={() => setActivePage("Overview")} />
           )}
@@ -316,7 +323,7 @@ function Overview({ appInfo, ready, error, onCollection }: { appInfo: AppInfo | 
           </div>
         </section>
       </div>
-      <div className="mt-5 flex items-center gap-2 rounded-lg border border-[#303930] bg-[#171c18] px-4 py-3 text-[10px] text-[#899489]"><ShieldCheck size={13} className="shrink-0 text-moss" /><span>THOTH stores settings and collected market data locally. Analytics and AI connections remain future work.</span></div>
+      <div className="mt-5 flex items-center gap-2 rounded-lg border border-[#303930] bg-[#171c18] px-4 py-3 text-[10px] text-[#899489]"><ShieldCheck size={13} className="shrink-0 text-moss" /><span>THOTH stores settings and collected market data locally. MCP access follows registered client permissions.</span></div>
     </>
   );
 }

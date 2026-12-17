@@ -4,14 +4,15 @@ THOTH is provider-independent. Any MCP host capable of launching a local stdio p
 
 ## Codex / stdio example
 
-For an MCP host that accepts a JSON server configuration, use the equivalent of:
+First register a stdio client in THOTH's **MCP Management** section and grant the local data permissions it needs. Configure the generated client ID as `THOTH_MCP_CLIENT_ID`. For an MCP host that accepts a JSON server configuration, use the equivalent of:
 
 ```json
 {
   "mcpServers": {
     "thoth": {
       "command": "C:\\path\\to\\Thoth\\src-tauri\\target\\release\\thoth-mcp.exe",
-      "args": ["--stdio"]
+      "args": ["--stdio"],
+      "env": { "THOTH_MCP_CLIENT_ID": "<registered-client-id>" }
     }
   }
 }
@@ -21,7 +22,7 @@ The example omits `THOTH_DATABASE_PATH` so the server uses the same per-user app
 
 ## HTTP-capable local hosts
 
-Start `thoth-mcp.exe --http`; configure the client for `http://127.0.0.1:13306/mcp`. If changing the port through `THOTH_MCP_PORT`, use the same port in the client. The server is loopback-only and must not be exposed through a reverse proxy, firewall rule, tunnel, or port forward.
+Register a Streamable HTTP client in the desktop, grant its data permissions, and create a bearer credential. Start `thoth-mcp.exe --http`; configure the client for `http://127.0.0.1:13306/mcp` and send `Authorization: Bearer <token>`. Copy the secret when it is displayed; THOTH will not reveal it again. If changing the port through `THOTH_MCP_PORT`, use the same port in the client. The server is loopback-only and must not be exposed through a reverse proxy, firewall rule, tunnel, or port forward.
 
 ## Local models
 

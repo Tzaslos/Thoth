@@ -218,6 +218,22 @@ async fn rejects_unapproved_url_schemes_and_hosts() {
     ));
 }
 
+#[test]
+fn restricts_market_endpoint_paths_and_dns_addresses() {
+    assert!(validate_url(&reqwest::Url::parse("https://poe.ninja/poe2/api/economy/exchange/current/overview?league=Standard&type=Currency").unwrap()).is_ok());
+    assert!(matches!(
+        validate_url(
+            &reqwest::Url::parse("https://poe.ninja/poe2/api/economy/other?url=http://localhost")
+                .unwrap()
+        ),
+        Err(SourceError::UnapprovedHost)
+    ));
+    assert!(!super::is_public_address("127.0.0.1".parse().unwrap()));
+    assert!(!super::is_public_address("10.0.0.1".parse().unwrap()));
+    assert!(!super::is_public_address("::1".parse().unwrap()));
+    assert!(super::is_public_address("8.8.8.8".parse().unwrap()));
+}
+
 #[tokio::test]
 async fn cancellation_prevents_request_dispatch() {
     let (client, transport, path) =

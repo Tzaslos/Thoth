@@ -24,6 +24,11 @@ beforeEach(() => {
       return Promise.resolve({ version: "0.1.0", databasePath: "local.sqlite3", deploymentMode: "standalone", logLevel: "info" });
     }
     if (command === "get_settings") return Promise.resolve([...mocks.settings]);
+    if (command === "get_leagues") return Promise.resolve([{ id: "Standard", name: "Standard", active: true }]);
+    if (command === "get_market_categories") return Promise.resolve([{ id: "currency", displayName: "Currency", apiCategory: "Currency", collectionType: "exchange", enabled: true }]);
+    if (command === "get_collection_status") return Promise.resolve({ source: { sourceId: "poe_ninja", name: "poe.ninja", enabled: true, healthStatus: "unknown", lastSuccessfulCollection: null, lastAttemptedCollection: null, healthMessage: null }, jobs: [], recentLogs: [] });
+    if (command === "start_market_collection") return Promise.resolve("manual-test-1");
+    if (command === "set_market_category_enabled") return Promise.resolve();
     if (command === "update_setting" && args) {
       const setting = mocks.settings.find((item) => item.key === args.key);
       if (setting) setting.value = args.value;
@@ -55,5 +60,14 @@ describe("application shell", () => {
 
     expect((await screen.findByRole("status")).textContent).toBe("Saved locally. Restart THOTH to apply.");
     expect(mocks.invoke).toHaveBeenCalledWith("update_setting", { key: "log_level", value: "debug" });
+  });
+
+  it("opens collection status and triggers a manual Rust collection", async () => {
+    render(<App />);
+    await screen.findByText("Good to have you back.");
+    fireEvent.click(screen.getByRole("button", { name: "Collection" }));
+    expect(await screen.findByText("Public PoE2 market API")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Collect now" }));
+    expect(mocks.invoke).toHaveBeenCalledWith("start_market_collection", { leagueId: null, categoryId: null });
   });
 });

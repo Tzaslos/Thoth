@@ -35,3 +35,7 @@ The frontend uses React 19, TypeScript 5.9, Vite 7, TailwindCSS 3 with PostCSS, 
 The backend uses SQLx 0.8.6 with bundled SQLite, Tokio/Rustls runtime, macros, and embedded migrations. A Tauri-managed Tokio runtime drives initial database setup. Tauri, its build crate, and npm CLI are on major version 2. Cargo and npm lockfiles are committed to make resolved versions reproducible. The initial Vitest 3 selection had three audit advisories; it was upgraded to Vitest 5.1.2, after which `npm audit` reported zero vulnerabilities.
 
 The database defaults to the Tauri per-user app-data folder and can be overridden with the machine-specific `THOTH_DATABASE_PATH` environment variable. No configuration file containing secrets is introduced.
+
+## Phase 02 resolved choices
+
+The source adapter uses `reqwest` 0.12 with Rustls and Tokio. `async-trait` defines the mockable market source/transport boundaries; `futures-util` bounds category concurrency; `httpdate` parses Expires and Retry-After headers; `tokio-util` supplies cancellation tokens. No browser scraping, API credentials, or JS HTTP dependency is used. SQLite stores cache response bodies alongside validators so HTTP 304 can reuse a previously validated response.

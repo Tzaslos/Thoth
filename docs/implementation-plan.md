@@ -12,11 +12,13 @@ Each phase is delivered on its own feature branch. Do not commit incomplete work
 
 Create npm-managed Tauri 2 + TypeScript foundation, shared Rust application library, local SQLite initialization, versioned migrations, typed command boundary, basic settings/configuration, and offline startup. Confirm Windows toolchain/build prerequisites and settle migration embedding/SQLx features. Verify desktop launch, schema initialization, repeatable migrations, and offline startup.
 
-**Implementation record:** Foundation files, one settings migration, navigation shell, commands, and automated tests have been created. Verification and interactive desktop launch status are recorded in the Phase 01 change log. Do not advance to Phase 02 until the user approves.
+**Implementation record:** Delivered on `feature/phase-01-foundation`, then merged to main with approval as recorded in the Phase 02 execution request. The initial settings migration and shell remain intact.
 
 ## Phase 02 — Market adapters and collection
 
 Implement documented poe.ninja PoE2 adapter, dynamic league/category discovery, cache-aware HTTPS requests, normalization/validation, configurable collection jobs, source health, bounded retries, and manual/automatic scheduling. Verify supported endpoints, rate/caching behavior, and failure isolation with fixtures and controlled integration checks.
+
+**Implementation record:** Delivered on `feature/phase-02-market-collection`. League discovery is dynamic; the endpoint has no category-discovery feed, so the 15 exchange and 9 stash types listed in the source docs are seeded. Added current prices and rates only, typed Tauri commands, Settings controls, a compact Collection page, and the standalone `thoth-service` process. Verification and live results are recorded in the Phase 02 change log and completion report. Do not begin Phase 03 without user approval.
 
 ## Phase 03 — Historical store and analytics
 

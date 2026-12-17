@@ -1,24 +1,23 @@
 mod app;
+mod collection;
 mod commands;
-mod config;
+pub mod config;
 mod db;
 mod error;
+mod sources;
 
 #[cfg(test)]
 mod db_tests;
 
 use std::sync::Arc;
-use tauri::Manager;
+use tauri::{Manager, RunEvent};
 use tracing_subscriber::EnvFilter;
 
 pub fn run() {
-    tauri::Builder::default()
+    let app = tauri::Builder::default()
         .setup(|app| {
             let data_dir = app.path().app_data_dir()?;
-            let default_database_path = data_dir.join("thoth.sqlite3");
-            let database_path = std::env::var_os("THOTH_DATABASE_PATH")
-                .map(std::path::PathBuf::from)
-                .unwrap_or(default_database_path);
+            let database_path = config::resolve_database_path(data_dir.join("thoth.sqlite3"));
             let database_dir = database_path
                 .parent()
                 .ok_or("database path must have a parent directory")?;
@@ -28,11 +27,35 @@ pub fn run() {
             let log_level = setting_value(&settings, "log_level", "info");
             let deployment_mode = setting_value(&settings, "deployment_mode", "standalone");
             init_logging(&log_level);
+            let collection_settings =
+                tauri::async_runtime::block_on(collection::CollectionSettings::load(&database))?;
             let config = config::AppConfig::new(database_path.clone(), log_level, deployment_mode);
+            let source = Arc::new(
+                sources::PoeNinjaSource::new(
+                    database.clone(),
+                    sources::PoeNinjaSourceConfig {
+                        timeout: collection_settings.request_timeout,
+                        retry_max_attempts: collection_settings.retry_max_attempts,
+                        retry_base_delay: std::time::Duration::from_millis(500),
+                        contact: collection_settings.contact.clone(),
+                    },
+                )
+                .map_err(|error| std::io::Error::other(error.to_string()))?,
+            );
+            let collector = Arc::new(collection::CollectionService::new(database.clone(), source));
+            // Keep the scheduler alive even when initially disabled so local setting changes
+            // can enable collection without requiring an application restart.
+            let scheduled = collector.clone();
+            tauri::async_runtime::spawn(async move {
+                if let Err(error) = scheduled.run_scheduler(false).await {
+                    tracing::error!(error = %error, "Market collection scheduler stopped");
+                }
+            });
 
             app.manage(app::AppState {
                 config: Arc::new(config),
                 database,
+                collector,
             });
 
             tracing::info!(database = %database_path.display(), "THOTH initialized");
@@ -41,10 +64,73 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             commands::get_app_info,
             commands::get_settings,
-            commands::update_setting
+            commands::update_setting,
+            commands::get_leagues,
+            commands::get_market_categories,
+            commands::set_market_category_enabled,
+            commands::start_market_collection,
+            commands::cancel_market_collection,
+            commands::get_collection_status,
+            commands::get_data_source_health
         ])
-        .run(tauri::generate_context!())
-        .expect("THOTH desktop runtime failed");
+        .build(tauri::generate_context!())
+        .expect("THOTH desktop runtime failed to initialize");
+    app.run(|handle, event| {
+        if matches!(event, RunEvent::Exit) {
+            handle.state::<app::AppState>().collector.cancel_all();
+        }
+    });
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ServiceMode {
+    Scheduled,
+    Once,
+    LiveCheck,
+}
+
+pub async fn run_service(mode: ServiceMode) -> Result<(), Box<dyn std::error::Error>> {
+    let database_path = config::independent_database_path()?;
+    let parent = database_path
+        .parent()
+        .ok_or("database path must have a parent directory")?;
+    std::fs::create_dir_all(parent)?;
+    let database = db::Database::connect(&database_path).await?;
+    let settings = collection::CollectionSettings::load(&database).await?;
+    let log_level = database
+        .setting("log_level")
+        .await?
+        .unwrap_or_else(|| "info".into());
+    init_logging(&log_level);
+    let source = Arc::new(sources::PoeNinjaSource::new(
+        database.clone(),
+        sources::PoeNinjaSourceConfig {
+            timeout: settings.request_timeout,
+            retry_max_attempts: settings.retry_max_attempts,
+            retry_base_delay: std::time::Duration::from_millis(500),
+            contact: settings.contact,
+        },
+    )?);
+    let collector = collection::CollectionService::new(database, source.clone());
+
+    match mode {
+        ServiceMode::Once => collector.run_scheduler(true).await?,
+        ServiceMode::LiveCheck => {
+            let cancellation = tokio_util::sync::CancellationToken::new();
+            let report = source.live_check(&cancellation).await?;
+            println!("{}", serde_json::to_string_pretty(&report)?);
+        }
+        ServiceMode::Scheduled => {
+            tokio::select! {
+                result = collector.run_scheduler(false) => result?,
+                signal = tokio::signal::ctrl_c() => {
+                    signal?;
+                    collector.cancel_all();
+                }
+            }
+        }
+    }
+    Ok(())
 }
 
 fn setting_value(settings: &[(String, String)], key: &str, default: &str) -> String {

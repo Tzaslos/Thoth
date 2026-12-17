@@ -1,0 +1,59 @@
+// @vitest-environment jsdom
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import App from "./App";
+
+const mocks = vi.hoisted(() => ({
+  invoke: vi.fn(),
+  settings: [] as { key: string; value: string }[],
+}));
+
+vi.mock("@tauri-apps/api/core", () => ({ invoke: mocks.invoke }));
+
+afterEach(cleanup);
+
+beforeEach(() => {
+  mocks.settings.splice(
+    0,
+    mocks.settings.length,
+    { key: "deployment_mode", value: "standalone" },
+    { key: "log_level", value: "info" },
+  );
+  mocks.invoke.mockImplementation((command: string, args?: { key: string; value: string }) => {
+    if (command === "get_app_info") {
+      return Promise.resolve({ version: "0.1.0", databasePath: "local.sqlite3", deploymentMode: "standalone", logLevel: "info" });
+    }
+    if (command === "get_settings") return Promise.resolve([...mocks.settings]);
+    if (command === "update_setting" && args) {
+      const setting = mocks.settings.find((item) => item.key === args.key);
+      if (setting) setting.value = args.value;
+      return Promise.resolve();
+    }
+    return Promise.reject(new Error(`Unexpected command: ${command}`));
+  });
+});
+
+describe("application shell", () => {
+  it("loads local workspace and changes pages through navigation", async () => {
+    render(<App />);
+
+    expect(await screen.findByText("Good to have you back.")).toBeTruthy();
+    expect(screen.getByText("local.sqlite3")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Analytics" }));
+
+    expect(screen.getByRole("heading", { name: "Analytics" })).toBeTruthy();
+    expect(screen.getByText("Phase 01 foundation")).toBeTruthy();
+  });
+
+  it("keeps local preferences accessible and saves the selected log level", async () => {
+    render(<App />);
+
+    await screen.findByText("Good to have you back.");
+    fireEvent.click(screen.getByRole("button", { name: "Settings" }));
+    fireEvent.change(screen.getByRole("combobox", { name: "Log level" }), { target: { value: "debug" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save setting" }));
+
+    expect((await screen.findByRole("status")).textContent).toBe("Saved locally. Restart THOTH to apply.");
+    expect(mocks.invoke).toHaveBeenCalledWith("update_setting", { key: "log_level", value: "debug" });
+  });
+});

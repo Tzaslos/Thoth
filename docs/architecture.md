@@ -76,3 +76,12 @@ Settings cover deployment/central address, transports, database location, source
 ## Explicit initial exclusions
 
 No automatic trading, in-game interaction, game-memory reading, player authentication, private stash access, buying/selling, build optimization, crafting recommendations, arbitrary AI web browsing, or automated listing activity.
+
+## Phase 01 implementation record
+
+- By default, the database is placed at `app.path().app_data_dir()/thoth.sqlite3`; the machine-specific `THOTH_DATABASE_PATH` environment variable can override that local path. It is not stored in the repository. Startup creates the parent directory, opens SQLx SQLite with bundled SQLite, enables WAL, foreign keys, and a five-second busy timeout, then applies embedded migrations before exposing backend state.
+- The initial `app_settings` table contains validated key/value settings with update timestamps. Migration `0001_initial_settings.sql` seeds standalone deployment mode and informational logging. SQLx tracks migration versions in `_sqlx_migrations`.
+- Rust exposes typed `get_app_info`, `get_settings`, and `update_setting` commands. Input limits and key syntax are checked in Rust; errors return a stable error code and message.
+- The frontend capability grants `core:default` to the main window only. No filesystem, shell, HTTP, or SQL plugin is enabled. The frontend has no arbitrary network access and stores no database logic.
+- Logging uses `tracing` with an environment filter and stderr formatter. Persistent log rotation is not yet configured.
+- No collection, external API, market calculation, MCP, or network-permission feature was added.

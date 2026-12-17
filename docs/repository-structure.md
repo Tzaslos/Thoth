@@ -58,3 +58,7 @@ thoth/
 - The desktop entry point is not the only runtime entry point. Phase 08 must add independently launchable service/stdio/HTTP modes using the same library wiring, without coupling collection lifecycle to a window.
 - Secrets remain in OS-appropriate local secret storage or protected local configuration; they are not committed, returned by MCP, or exported by default.
 - npm owns JS dependency resolution and scripts. Rust dependencies use Cargo. No pnpm or Yarn files.
+
+## Phase 01 files now present
+
+The proposed paths above are now in place for the initial foundation: `src/app/App.tsx`, `src/app/App.test.tsx`, `src/styles.css`, the root Vite/TypeScript/Tailwind configuration, and `src-tauri/` with shared library, Tauri binary, command/config/database/error modules, capability file, and embedded migration. Market, MCP, collection, analytics, watchlist, and permission modules remain deferred.

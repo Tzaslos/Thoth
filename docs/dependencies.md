@@ -27,3 +27,11 @@ The mandatory stack comes from the supplied specification. This list distinguish
 - Select and pin the MCP SDK only when Phase 04 approaches; transport support and protocol compatibility must be checked against current SDK documentation then.
 - Keep central service operation independent of a desktop window. If Tauri's runtime lifecycle cannot satisfy this as a supported mode, implement a Rust service binary sharing the backend library; document the packaging approach in Phase 08.
 - No container runtime, cloud database, provider-specific AI SDK, browser scraping library, or alternate JS package manager is justified by the current scope.
+
+## Phase 01 resolved choices
+
+The frontend uses React 19, TypeScript 5.9, Vite 7, TailwindCSS 3 with PostCSS, and Lucide React. Tailwind 3 was selected to use the straightforward PostCSS configuration without an additional Vite plugin. Vitest with jsdom and Testing Library checks the navigation shell.
+
+The backend uses SQLx 0.8.6 with bundled SQLite, Tokio/Rustls runtime, macros, and embedded migrations. A Tauri-managed Tokio runtime drives initial database setup. Tauri, its build crate, and npm CLI are on major version 2. Cargo and npm lockfiles are committed to make resolved versions reproducible. The initial Vitest 3 selection had three audit advisories; it was upgraded to Vitest 5.1.2, after which `npm audit` reported zero vulnerabilities.
+
+The database defaults to the Tauri per-user app-data folder and can be overridden with the machine-specific `THOTH_DATABASE_PATH` environment variable. No configuration file containing secrets is introduced.

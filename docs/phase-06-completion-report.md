@@ -6,7 +6,7 @@ Branch: `feature/phase-06-dashboard-explorer`
 
 Phase 05 merge into `main`: `ea0d3e7` (`merge: integrate Phase 05 permissions and security`)
 
-Phase 06 commit: see the commit recorded in the final Git status for this report.
+Phase 06 implementation commit: `3bc4fb617cc2513902232bb7c0e6861ee7073d84` (`feat: implement market dashboard and explorer`)
 
 ## Delivered
 

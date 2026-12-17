@@ -54,7 +54,7 @@ impl AnalyticsService {
         chart_days: u32,
         configurable_average_days: u32,
     ) -> Result<ItemAnalytics, AppError> {
-        let records = self
+        let mut records = self
             .database
             .price_history_records(
                 item_id,
@@ -66,6 +66,7 @@ impl AnalyticsService {
                 0,
             )
             .await?;
+        records.reverse();
         Ok(calculate_item(
             item_id,
             &records,
@@ -83,7 +84,7 @@ impl AnalyticsService {
         chart_days: u32,
         rolling_average_days: u32,
     ) -> Result<CurrencyAnalytics, AppError> {
-        let records = self
+        let mut records = self
             .database
             .currency_history_records(
                 currency_id,
@@ -95,6 +96,7 @@ impl AnalyticsService {
                 0,
             )
             .await?;
+        records.reverse();
         Ok(calculate_currency(
             currency_id,
             &records,

@@ -5,7 +5,7 @@ version = "0.1.0"
 description = "Local-first Path of Exile 2 market intelligence"
 authors = ["THOTH"]
 edition = "2021"
-rust-version = "1.77.2"
+rust-version = "1.88.0"
 
 [lib]
 name = "thoth_lib"

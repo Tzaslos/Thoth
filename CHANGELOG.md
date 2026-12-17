@@ -1,5 +1,11 @@
 # Change log
 
+## 2026-12-17 — Tauri JavaScript/Rust version alignment
+
+- Requirement: Resolve the Tauri version warning while keeping the Rust 2.11 line, Phase 04 functionality, and npm as the package manager.
+- Change: Constrained `@tauri-apps/api` to `~2.11.1` and `@tauri-apps/cli` to `~2.11.5`; regenerated the npm lockfile. Rust remains on Tauri 2.11.6 and rmcp remains pinned to 3.15.0.
+- Verification: `npm ci`, six frontend tests, production build, 39 Rust tests, and `npm run tauri dev` passed. The desktop window opened and the dev output contained no Tauri version mismatch warning.
+
 ## 2026-12-17 — Phase 04 MCP server and currency conversion
 
 - Requirement: Provide a standalone read-only MCP server over stdio and Streamable HTTP, local market discovery/pricing tools and resources, and current/historical currency conversion shared with the desktop Valuation page.

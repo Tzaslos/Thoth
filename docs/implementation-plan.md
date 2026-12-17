@@ -1,0 +1,54 @@
+# Implementation plan and review gates
+
+Each phase is delivered on its own feature branch. Do not commit incomplete work to `main`. A phase is ready for user acceptance when its implementation, relevant automated checks, and a concise evidence summary are reviewable. Push and merge follow the user testing/approval gate in the specification.
+
+## Phase 00 — Documentation and architecture (current)
+
+**Deliverables:** This README, architecture, repository structure, dependency rationale, implementation plan, and change log. Record environment observations and unresolved decisions. No Phase 01 code scaffold in this phase.
+
+**Review gate:** User reviews and approves Phase 00. Identify any architecture changes in the change log before proceeding.
+
+## Phase 01 — Tauri foundation, Rust backend, SQLite
+
+Create npm-managed Tauri 2 + TypeScript foundation, shared Rust application library, local SQLite initialization, versioned migrations, typed command boundary, basic settings/configuration, and offline startup. Confirm Windows toolchain/build prerequisites and settle migration embedding/SQLx features. Verify desktop launch, schema initialization, repeatable migrations, and offline startup.
+
+## Phase 02 — Market adapters and collection
+
+Implement documented poe.ninja PoE2 adapter, dynamic league/category discovery, cache-aware HTTPS requests, normalization/validation, configurable collection jobs, source health, bounded retries, and manual/automatic scheduling. Verify supported endpoints, rate/caching behavior, and failure isolation with fixtures and controlled integration checks.
+
+## Phase 03 — Historical store and analytics
+
+Implement immutable snapshots, current prices, indexes, currency rates, transaction boundaries, retention preview/cleanup, backup/restore, and Rust movement/average/volatility calculations. Document observation windows and missing-data rules. Verify calculations and retention invariants.
+
+## Phase 04 — MCP service, tools, resources
+
+Implement MCP service independently of the UI with stdio and Streamable HTTP, schemas for all 12 initial tools, read-only resources, stable structured results, source/timestamp metadata, validation, and predictable errors. Pin SDK/protocol compatibility and verify desktop-independent stdio lifecycle and HTTP transport behavior.
+
+## Phase 05 — Permissions, security, audit
+
+Implement disabled/ask/approved-source modes, client registration and permission checks, origin validation, authentication for non-loopback listeners, allowlists and DNS/resolved-address protection, limits, credential isolation, and audit logging. Make remote access opt-in. Verify denied/approved paths and ensure clients cannot alter their own permissions.
+
+## Phase 06 — Desktop dashboard and market explorer
+
+Build the navigation shell, dashboard, explorer/search/filter/detail views, current values, history, source freshness, and collection status. Use typed backend commands and Recharts for initial graphs. Verify empty, stale, unavailable, and populated states.
+
+## Phase 07 — Watchlists and advanced analytics
+
+Implement named watchlists and entries, MCP watchlist mutation audit, movement/rates/averages/volatility views, category comparisons, and current valuation preservation under retention. Verify UI and MCP use the same services.
+
+## Phase 08 — Dual deployment and Tailscale
+
+Implement standalone, central, and hybrid configuration; independent service lifecycle on MinisForum; explicit central endpoint configuration; authenticated Tailscale-reachable Streamable HTTP; and no network-drive database sharing or automatic bidirectional sync. Verify local independence, central authority, and hybrid behavior without public exposure.
+
+## Phase 09 — Compatibility, testing, packaging
+
+Complete Rust, TypeScript, MCP integration and compatibility coverage; exercise Codex plus a second compatible client and local-model MCP host; validate Windows packaging/install/uninstall and backup/restore. Document support matrix, setup, diagnostics, and release limitations. Obtain user testing and acceptance before merge.
+
+## Cross-phase requirements
+
+- Use npm scripts and `npm ci`; commit `package.json` and `package-lock.json` together.
+- Keep source API peculiarities out of UI/MCP contracts.
+- Collection and service operation must not require an AI client or open desktop window.
+- Preserve secrets and do not expose credentials through MCP or default exports.
+- Record architectural changes with original requirement, proposed change, and reason.
+- Exclusions in the specification remain excluded unless separately approved and designed.

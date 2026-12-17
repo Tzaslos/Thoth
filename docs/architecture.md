@@ -1,0 +1,78 @@
+# THOTH architecture
+
+Status: Phase 00 proposal based on the approved Technical Implementation Specification v1.0, dated 17 December 2026. This document records architecture; it does not authorize starting Phase 01.
+
+## System boundaries
+
+THOTH owns collection, source validation, normalized market records, SQLite persistence, retention, calculations, permissions, and audit history. The desktop interface and MCP clients are consumers of these capabilities. Collection and MCP services must have lifecycles independent of the desktop window and of any AI client.
+
+```text
+Documented public market APIs
+          |
+          v
+Rust source adapters -> collection scheduler / validation
+          |                         |
+          +-----------> Rust domain and analytics
+                                    |
+                                    v
+                             SQLite database
+                              /           \
+                 Tauri commands          MCP service
+                      |              /             \
+               React / TypeScript  stdio       Streamable HTTP
+                                      AI clients     Tailscale clients
+```
+
+Keep source-specific API models behind adapters. MCP schemas and desktop views consume stable application-domain types rather than poe.ninja response formats. Rust is authoritative for collection, persistence, validation, permissions, and market calculations. TypeScript handles presentation and invokes explicit backend commands.
+
+## Deployment modes
+
+- **Standalone:** Desktop, local service processes, MCP stdio, and local SQLite database run on the gaming PC. Local collection is optional.
+- **Central:** The MinisForum owns collection and the authoritative database. The gaming PC connects to explicitly configured central HTTP services.
+- **Hybrid:** The gaming PC retains an independent local database and may read or use configured central services. No automatic bidirectional database synchronization is introduced.
+
+On the MinisForum, collection and MCP HTTP must continue when the optional desktop interface closes. Never share a SQLite database file over a network drive.
+
+## Network and trust boundaries
+
+- Loopback HTTP binds to `127.0.0.1` by default.
+- Remote HTTP is opt-in, addressed explicitly (intended to use a configured Tailscale address), authenticated, and origin-validated. Do not bind to `0.0.0.0` by default or expose a public endpoint by default.
+- Use MCP Streamable HTTP; do not add deprecated HTTP+SSE as a new transport.
+- stdio reserves stdout for MCP protocol traffic; diagnostic logs go to stderr.
+- AI tools cannot submit arbitrary URLs, change their own permissions, or retrieve secrets through resources.
+- External connections are HTTPS-only and constrained by domain allowlists, resolved-address checks, timeouts, response-size limits, rate limits, and audit records. Reject loopback/private-network destinations for externally supplied URLs; tool arguments should not accept arbitrary URLs at all.
+- Audit requesting client, source, endpoint, timestamp, permission decision, status, duration, and failure reason without recording credentials.
+
+The exact HTTP authentication mechanism, client registration format, and permission approval interaction remain implementation decisions. Resolve them in Phase 05 design before enabling remote service access; remote access stays disabled until then.
+
+## Collection and source handling
+
+The first source is poe.ninja's documented public PoE2 economy API only. Do not use browser scraping, private profiles, authentication, stash access, or undocumented endpoints. Implement an adapter boundary so source changes do not affect MCP contracts. Respect ETag and other HTTP cache headers, source rate limits, and source update cadence; identify THOTH with a descriptive User-Agent.
+
+Discover leagues and categories dynamically where possible. Handle unavailable category/league combinations without treating them as source corruption. Initial currency categories: Currency, Fragments, Abyss, UncutGems, LineageSupportGems, Essences, SoulCores, Idols, Runes, Ritual, Expedition, Delirium, Breach, Verisium, and Forgemarks. Initial stash categories: UniqueWeapons, UniqueArmours, UniqueAccessories, UniqueFlasks, UniqueCharms, UniqueJewels, UniqueSanctumRelics, UniqueTablets, and PrecursorTablets.
+
+The collector retrieves leagues, resolves enabled categories, fetches market data, validates and normalizes it, updates current values, appends immutable historical snapshots, records job/source health, and retries according to bounded configured behavior. User settings govern interval, source/category/league enablement, automatic/manual runs, retry policy, and request concurrency.
+
+## Persistence and analytical rules
+
+SQLite is authoritative for each installation. Use versioned migrations, transactions for collection writes, and indexes supporting item, league, category, and time lookups. Store source identity, item identity/name, league/category, retrieved and optional source times, original and normalized valuations, and source-provided counts/confidence only where present. Never overwrite history. Do not invent confidence values.
+
+The initial schema covers settings, sources and their status, leagues, categories, items, current prices, snapshots, currency rates, watchlists and entries, collection jobs/logs, network permissions, and network audit. Retention defaults to unlimited. Cleanup previews affected records, preserves current valuations/configuration/watchlists and records required for active calculations, and writes an audit entry. Provide backup and restore.
+
+Rust analytics calculate current/previous prices, absolute and percentage changes, 7/30-day movement, daily and rolling averages, currency ratios and historical movements, and short/long volatility. Methods, windows, missing-data behavior, and minimum-observation requirements must be explicit in code and user-visible results. Sparse observations are reported as insufficient rather than fabricated.
+
+## MCP contracts
+
+The initial tool names are `get_leagues`, `get_market_overview`, `get_item_price`, `search_market_items`, `get_currency_rates`, `get_price_history`, `get_market_trends`, `get_item_volatility`, `get_watchlist`, `manage_watchlist`, `get_data_sources`, and `get_collection_status`. Each receives a validated schema and returns structured, predictable responses with source/timestamp metadata and permission checks. Watchlist mutation is an explicit state-changing operation and must be auditable.
+
+Expose read-only resources for current league information, market coverage, collection/source status, and a nonsensitive configuration summary. MCP runs independently of the desktop. Pin the selected Rust MCP SDK during Phase 04 and validate both transports against its supported protocol version; verify target-client interoperability during Phase 09.
+
+## Desktop and diagnostics
+
+Initial navigation: Dashboard, Market Explorer, Analytics, Watchlists, Collection, MCP Management, Network Permissions, and Settings. The dashboard presents league, overview, currency, movers, watchlist summaries, source availability, collection status, and last successful update. Explorer filters/searches items by league/category, displays valuations/history, and supports watchlist addition. Analytics presents history, movement, rates, averages, volatility, and category comparisons. Recharts is the initial graph library.
+
+Settings cover deployment/central address, transports, database location, sources, schedules, retention, permissions/client registrations, logs, and backups. Configuration import/export excludes secrets unless the user explicitly chooses otherwise. Maintain separate application, collection, MCP, permission, database, and error logs. Diagnostics export must redact credentials and private information.
+
+## Explicit initial exclusions
+
+No automatic trading, in-game interaction, game-memory reading, player authentication, private stash access, buying/selling, build optimization, crafting recommendations, arbitrary AI web browsing, or automated listing activity.

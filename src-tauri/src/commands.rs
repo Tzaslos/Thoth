@@ -141,6 +141,22 @@ pub async fn update_setting(
             "history_retention_amount must be between 1 and 3650".into(),
         )));
     }
+    if key == "security_audit_retention_days"
+        && !value
+            .parse::<u32>()
+            .is_ok_and(|days| (7..=3650).contains(&days))
+    {
+        return Err(command_error(AppError::InvalidSetting(
+            "security_audit_retention_days must be between 7 and 3650".into(),
+        )));
+    }
+    if key == "ai_network_mode"
+        && !matches!(value.as_str(), "disabled" | "ask" | "approved_sources")
+    {
+        return Err(command_error(AppError::InvalidSetting(
+            "ai_network_mode must be disabled, ask, or approved_sources".into(),
+        )));
+    }
     if key == "user_agent_contact"
         && (!value.is_ascii()
             || value.len() > 200
@@ -209,6 +225,8 @@ pub async fn start_market_collection(
         .start_manual(crate::collection::CollectionRequest {
             league_id,
             category_id,
+            category_ids: None,
+            security_context: None,
         })
         .await
         .map_err(command_error)
@@ -456,6 +474,147 @@ pub async fn get_historical_valuations(
         )
         .await
         .map_err(command_error)
+}
+
+#[tauri::command]
+pub async fn list_mcp_clients(
+    state: State<'_, AppState>,
+) -> Result<Vec<crate::permissions::McpClient>, CommandError> {
+    state.permissions.clients().await.map_err(command_error)
+}
+
+#[tauri::command(rename_all = "camelCase")]
+pub async fn register_mcp_client(
+    display_name: String,
+    client_type: String,
+    state: State<'_, AppState>,
+) -> Result<crate::permissions::McpClient, CommandError> {
+    state
+        .permissions
+        .register_client(&display_name, &client_type)
+        .await
+        .map_err(command_error)
+}
+
+#[tauri::command(rename_all = "camelCase")]
+pub async fn set_mcp_client_enabled(
+    client_id: String,
+    enabled: bool,
+    state: State<'_, AppState>,
+) -> Result<(), CommandError> {
+    state
+        .permissions
+        .set_client_enabled(&client_id, enabled)
+        .await
+        .map_err(command_error)
+}
+
+#[tauri::command(rename_all = "camelCase")]
+pub async fn set_mcp_client_permission(
+    client_id: String,
+    permission: String,
+    allowed: bool,
+    state: State<'_, AppState>,
+) -> Result<(), CommandError> {
+    state
+        .permissions
+        .set_permission(&client_id, &permission, allowed)
+        .await
+        .map_err(command_error)
+}
+
+#[tauri::command(rename_all = "camelCase")]
+pub async fn set_mcp_source_grant(
+    client_id: String,
+    allowed: bool,
+    state: State<'_, AppState>,
+) -> Result<(), CommandError> {
+    state
+        .permissions
+        .set_source_grant(&client_id, allowed)
+        .await
+        .map_err(command_error)
+}
+
+#[tauri::command(rename_all = "camelCase")]
+pub async fn set_ai_network_mode(
+    mode: String,
+    state: State<'_, AppState>,
+) -> Result<(), CommandError> {
+    state
+        .permissions
+        .set_network_mode(&mode)
+        .await
+        .map_err(command_error)
+}
+
+#[tauri::command(rename_all = "camelCase")]
+pub async fn issue_mcp_credential(
+    client_id: String,
+    expires_in_days: Option<u32>,
+    state: State<'_, AppState>,
+) -> Result<String, CommandError> {
+    state
+        .permissions
+        .issue_credential(&client_id, false, expires_in_days)
+        .await
+        .map_err(command_error)
+}
+
+#[tauri::command(rename_all = "camelCase")]
+pub async fn rotate_mcp_credential(
+    client_id: String,
+    expires_in_days: Option<u32>,
+    state: State<'_, AppState>,
+) -> Result<String, CommandError> {
+    state
+        .permissions
+        .issue_credential(&client_id, true, expires_in_days)
+        .await
+        .map_err(command_error)
+}
+
+#[tauri::command(rename_all = "camelCase")]
+pub async fn revoke_mcp_credentials(
+    client_id: String,
+    state: State<'_, AppState>,
+) -> Result<(), CommandError> {
+    state
+        .permissions
+        .revoke_credentials(&client_id)
+        .await
+        .map_err(command_error)
+}
+
+#[tauri::command]
+pub async fn get_network_approvals(
+    state: State<'_, AppState>,
+) -> Result<Vec<crate::permissions::Approval>, CommandError> {
+    state
+        .permissions
+        .approvals(200)
+        .await
+        .map_err(command_error)
+}
+
+#[tauri::command(rename_all = "camelCase")]
+pub async fn decide_network_approval(
+    approval_id: String,
+    decision: String,
+    state: State<'_, AppState>,
+) -> Result<(), CommandError> {
+    state
+        .permissions
+        .decide_approval(&approval_id, &decision)
+        .await
+        .map_err(command_error)
+}
+
+#[tauri::command]
+pub async fn get_network_audit(
+    state: State<'_, AppState>,
+) -> Result<Vec<crate::permissions::AuditEvent>, CommandError> {
+    state.permissions.audit(200).await.map_err(command_error)
 }
 
 #[tauri::command]

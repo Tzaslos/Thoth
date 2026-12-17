@@ -1,7 +1,7 @@
 mod service;
 mod settings;
 
-pub use service::{CollectionRequest, CollectionService};
+pub use service::{CollectionRequest, CollectionService, SecurityCollectionContext};
 pub use settings::CollectionSettings;
 
 #[cfg(test)]

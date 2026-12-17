@@ -20,18 +20,19 @@ fn temporary_database_path(label: &str) -> std::path::PathBuf {
 async fn fresh_database_initializes_and_repeated_initialization_is_safe() {
     let path = temporary_database_path("fresh");
     let database = Database::connect(&path).await.expect("initialize database");
-    assert_eq!(database.applied_migrations().await.unwrap(), 4);
+    assert_eq!(database.applied_migrations().await.unwrap(), 5);
     let defaults = database.settings().await.unwrap();
     assert!(defaults.contains(&("deployment_mode".into(), "standalone".into())));
     assert!(defaults.contains(&("log_level".into(), "info".into())));
     assert!(defaults.contains(&("collection_interval_minutes".into(), "60".into())));
     assert!(defaults.contains(&("history_retention_unit".into(), "unlimited".into())));
+    assert!(defaults.contains(&("ai_network_mode".into(), "disabled".into())));
     assert_eq!(database.market_categories(false).await.unwrap().len(), 24);
     drop(database);
 
     let reopened = Database::connect(&path).await.expect("reopen database");
-    assert_eq!(reopened.applied_migrations().await.unwrap(), 4);
-    assert_eq!(reopened.settings().await.unwrap().len(), 13);
+    assert_eq!(reopened.applied_migrations().await.unwrap(), 5);
+    assert_eq!(reopened.settings().await.unwrap().len(), 15);
     drop(reopened);
     let _ = std::fs::remove_file(&path);
     let _ = std::fs::remove_file(path.with_extension("sqlite3-wal"));
@@ -65,7 +66,7 @@ async fn phase_one_database_migrates_without_losing_existing_settings() {
     let database = Database::connect(&path)
         .await
         .expect("apply Phase 02 migration");
-    assert_eq!(database.applied_migrations().await.unwrap(), 4);
+    assert_eq!(database.applied_migrations().await.unwrap(), 5);
     assert!(database
         .settings()
         .await

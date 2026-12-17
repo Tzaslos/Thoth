@@ -1,6 +1,6 @@
 # MCP tools and resources
 
-All tools read locally collected data through the existing Rust services. Inputs are validated and bounded. Results include `sourceId`, `observationTimestamp`, and `qualityStatus` metadata, plus structured data. No tool accepts a URL, starts a refresh, or changes state.
+All tools and resources verify the registered client and required per-client permission in Rust. Read tools use locally collected data. Inputs are validated and bounded. Results include `sourceId`, `observationTimestamp`, and `qualityStatus` metadata, plus structured data.
 
 Resource responses distinguish `retrievedAt` (when THOTH generated the response), `observationTimestamp` (the latest saved underlying market observation), and `lastSuccessfulCollection` (collector status). Retrieval time never substitutes for market observation time; resources without market observations report `unavailableSourceData`.
 
@@ -21,6 +21,7 @@ Resource responses distinguish `retrievedAt` (when THOTH generated the response)
 | `get_item_volatility` | Return the existing volatility calculation and data quality. |
 | `get_data_sources` | Return configured source, supported categories, source health and freshness. |
 | `get_collection_status` | Return recent job status and safe event summaries. |
+| `request_market_refresh` | Request a supported poe.ninja refresh through the existing collection service, subject to `market.refresh`, global network mode, per-client source grant or approval, and rate limits. |
 
 Historical valuation conversion is available through an additional `convert_historical_item_price` tool. `discover_currencies` returns currencies dynamically found in collected data for use in client selectors.
 
@@ -35,4 +36,4 @@ Historical valuation conversion is available through an additional `convert_hist
 | `thoth://collection/status` | Recent safe collection status. |
 | `thoth://configuration/summary` | Nonsensitive product/mode/category summary. |
 
-Watchlist tools, arbitrary internet requests, collection controls, and state-changing MCP tools are out of scope. Internal SQL, raw errors, database paths, and secrets are not returned.
+`request_market_refresh` accepts a supported league, optional enabled category IDs, and an approval ID for an Ask-mode retry. It never accepts a URL, HTTP method or headers. Read permission groups and network policy are documented in [client permissions](client-permissions.md) and [network access policy](network-access-policy.md). Watchlist tools, arbitrary internet requests and trading remain out of scope. Internal SQL, raw errors, database paths and secrets are not returned.

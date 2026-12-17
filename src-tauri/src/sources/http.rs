@@ -1,5 +1,6 @@
 use std::{
     collections::HashMap,
+    net::{IpAddr, SocketAddr},
     sync::Arc,
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
@@ -86,7 +87,7 @@ pub trait HttpTransport: Send + Sync {
 }
 
 pub struct ReqwestTransport {
-    client: Client,
+    timeout: Duration,
     user_agent: HeaderValue,
 }
 
@@ -106,12 +107,10 @@ impl ReqwestTransport {
         }
         let user_agent =
             HeaderValue::from_str(&user_agent).map_err(|_| SourceError::InvalidContact)?;
-        let client = Client::builder()
-            .timeout(timeout)
-            .redirect(reqwest::redirect::Policy::none())
-            .build()
-            .map_err(|_| SourceError::Transport)?;
-        Ok(Self { client, user_agent })
+        Ok(Self {
+            timeout,
+            user_agent,
+        })
     }
 }
 
@@ -119,6 +118,29 @@ impl ReqwestTransport {
 impl HttpTransport for ReqwestTransport {
     async fn send(&self, request: HttpRequest) -> Result<HttpResponse, SourceError> {
         validate_url(&request.url)?;
+        let host = request.url.host_str().ok_or(SourceError::UnapprovedHost)?;
+        let port = request
+            .url
+            .port_or_known_default()
+            .ok_or(SourceError::UnapprovedHost)?;
+        let addresses = tokio::net::lookup_host((host, port))
+            .await
+            .map_err(|_| SourceError::UnapprovedHost)?
+            .collect::<Vec<SocketAddr>>();
+        if addresses.is_empty()
+            || addresses
+                .iter()
+                .any(|address| !is_public_address(address.ip()))
+        {
+            return Err(SourceError::UnapprovedHost);
+        }
+        let client = Client::builder()
+            .timeout(self.timeout)
+            .redirect(reqwest::redirect::Policy::none())
+            .no_proxy()
+            .resolve_to_addrs(host, &addresses)
+            .build()
+            .map_err(|_| SourceError::Transport)?;
         let mut headers = HeaderMap::new();
         headers.insert(USER_AGENT, self.user_agent.clone());
         for (name, value) in request.headers {
@@ -128,8 +150,7 @@ impl HttpTransport for ReqwestTransport {
             headers.insert(name, value);
         }
 
-        let mut response = self
-            .client
+        let mut response = client
             .get(request.url)
             .headers(headers)
             .send()
@@ -398,7 +419,53 @@ pub fn validate_url(url: &reqwest::Url) -> Result<(), SourceError> {
     {
         return Err(SourceError::UnapprovedHost);
     }
+    let path = url.path();
+    if !matches!(
+        path,
+        "/poe2/api/economy/leagues"
+            | "/poe2/api/economy/exchange/current/overview"
+            | "/poe2/api/economy/stash/current/item/overview"
+    ) {
+        return Err(SourceError::UnapprovedHost);
+    }
+    let allowed_query = if path == "/poe2/api/economy/leagues" {
+        &[][..]
+    } else {
+        &["league", "type"][..]
+    };
+    if url
+        .query_pairs()
+        .any(|(key, _)| !allowed_query.contains(&key.as_ref()))
+    {
+        return Err(SourceError::UnapprovedHost);
+    }
     Ok(())
+}
+
+fn is_public_address(address: IpAddr) -> bool {
+    match address {
+        IpAddr::V4(address) => {
+            let octets = address.octets();
+            !(address.is_private()
+                || address.is_loopback()
+                || address.is_link_local()
+                || address.is_unspecified()
+                || address.is_multicast()
+                || address.is_broadcast()
+                || octets[0] == 0
+                || octets[0] >= 224)
+        }
+        IpAddr::V6(address) => {
+            !(address.is_loopback()
+                || address.is_unspecified()
+                || address.is_multicast()
+                || address.is_unique_local()
+                || address.is_unicast_link_local()
+                || address
+                    .to_ipv4_mapped()
+                    .is_some_and(|ipv4| !is_public_address(IpAddr::V4(ipv4))))
+        }
+    }
 }
 
 fn unix_seconds() -> i64 {

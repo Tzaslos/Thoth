@@ -7,6 +7,7 @@ mod conversion;
 mod db;
 mod error;
 mod mcp;
+mod permissions;
 mod sources;
 
 pub use mcp::McpMode;
@@ -57,10 +58,12 @@ pub fn run() {
                 }
             });
 
+            let permissions = permissions::PermissionService::new(database.clone());
             app.manage(app::AppState {
                 config: Arc::new(config),
                 database,
                 collector,
+                permissions,
             });
 
             tracing::info!(database = %database_path.display(), "THOTH initialized");
@@ -89,7 +92,19 @@ pub fn run() {
             commands::search_valuation_items,
             commands::get_supported_currencies,
             commands::get_item_valuation,
-            commands::get_historical_valuations
+            commands::get_historical_valuations,
+            commands::list_mcp_clients,
+            commands::register_mcp_client,
+            commands::set_mcp_client_enabled,
+            commands::set_mcp_client_permission,
+            commands::set_mcp_source_grant,
+            commands::set_ai_network_mode,
+            commands::issue_mcp_credential,
+            commands::rotate_mcp_credential,
+            commands::revoke_mcp_credentials,
+            commands::get_network_approvals,
+            commands::decide_network_approval,
+            commands::get_network_audit
         ])
         .build(tauri::generate_context!())
         .expect("THOTH desktop runtime failed to initialize");
@@ -119,7 +134,18 @@ pub async fn run_mcp(mode: McpMode) -> Result<(), Box<dyn std::error::Error>> {
         .await?
         .unwrap_or_else(|| "info".into());
     init_stderr_logging(&log_level);
-    mcp::serve(database, mode).await
+    let settings = collection::CollectionSettings::load(&database).await?;
+    let source = Arc::new(sources::PoeNinjaSource::new(
+        database.clone(),
+        sources::PoeNinjaSourceConfig {
+            timeout: settings.request_timeout,
+            retry_max_attempts: settings.retry_max_attempts,
+            retry_base_delay: std::time::Duration::from_millis(500),
+            contact: settings.contact,
+        },
+    )?);
+    let collector = Arc::new(collection::CollectionService::new(database.clone(), source));
+    mcp::serve(database, collector, mode).await
 }
 
 pub async fn run_service(mode: ServiceMode) -> Result<(), Box<dyn std::error::Error>> {

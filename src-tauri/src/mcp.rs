@@ -21,8 +21,10 @@ use tokio_util::sync::CancellationToken;
 
 use crate::{
     analytics::AnalyticsService,
+    collection::{CollectionRequest, CollectionService},
     conversion::{ConversionService, CurrencyOption},
     db::{CollectionStatus, Database},
+    permissions::{self, ClientIdentity, PermissionService},
 };
 
 #[derive(Debug, Clone, Copy)]
@@ -36,14 +38,26 @@ pub struct McpServer {
     database: Database,
     analytics: AnalyticsService,
     conversion: ConversionService,
+    permissions: PermissionService,
+    stdio_client_id: Option<String>,
+    collector: Option<Arc<CollectionService>>,
     tool_router: ToolRouter<Self>,
 }
 
 impl McpServer {
-    fn new(database: Database) -> Self {
+    fn new(
+        database: Database,
+        collector: Option<Arc<CollectionService>>,
+        allow_stdio_identity: bool,
+    ) -> Self {
         Self {
             analytics: AnalyticsService::new(database.clone()),
             conversion: ConversionService::new(database.clone()),
+            permissions: PermissionService::new(database.clone()),
+            stdio_client_id: allow_stdio_identity
+                .then(|| std::env::var("THOTH_MCP_CLIENT_ID").ok())
+                .flatten(),
+            collector,
             database,
             tool_router: Self::tool_router(),
         }
@@ -165,10 +179,47 @@ struct HistoricalConversionInput {
     offset: Option<u32>,
 }
 
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+struct MarketRefreshInput {
+    league_id: String,
+    #[serde(default)]
+    category_ids: Option<Vec<String>>,
+    #[serde(default)]
+    approval_id: Option<String>,
+}
+
 #[tool_router]
 impl McpServer {
+    async fn require(
+        &self,
+        context: &RequestContext<rmcp::RoleServer>,
+        permission: &str,
+    ) -> Result<ClientIdentity, McpError> {
+        let identity = permissions::identity_from_context(context, self.stdio_client_id.as_deref())
+            .ok_or_else(|| {
+                McpError::invalid_request("registered MCP client identity required", None)
+            })?;
+        let allowed = self
+            .permissions
+            .authorize(&identity, permission)
+            .await
+            .map_err(database_error)?;
+        if !allowed {
+            return Err(McpError::invalid_request(
+                "client is not permitted to perform this operation",
+                None,
+            ));
+        }
+        Ok(identity)
+    }
+
     #[tool(description = "Return locally collected leagues and their stable identifiers.")]
-    async fn get_leagues(&self) -> Result<Json<ToolOutput>, McpError> {
+    async fn get_leagues(
+        &self,
+        context: RequestContext<rmcp::RoleServer>,
+    ) -> Result<Json<ToolOutput>, McpError> {
+        self.require(&context, "market.read").await?;
         let data = self.database.leagues(false).await.map_err(database_error)?;
         Ok(output(data, None, "available"))
     }
@@ -179,7 +230,9 @@ impl McpServer {
     async fn get_market_overview(
         &self,
         Parameters(input): Parameters<LeagueInput>,
+        context: RequestContext<rmcp::RoleServer>,
     ) -> Result<Json<ToolOutput>, McpError> {
+        self.require(&context, "market.read").await?;
         validate_identifier(&input.league_id, "leagueId")?;
         let categories = self
             .database
@@ -219,7 +272,9 @@ impl McpServer {
     async fn search_market_items(
         &self,
         Parameters(input): Parameters<SearchItemsInput>,
+        context: RequestContext<rmcp::RoleServer>,
     ) -> Result<Json<ToolOutput>, McpError> {
+        self.require(&context, "market.read").await?;
         validate_identifier(&input.league_id, "leagueId")?;
         validate_identifier(&input.category_id, "categoryId")?;
         if input.query.trim().is_empty() || input.query.len() > 200 {
@@ -248,7 +303,9 @@ impl McpServer {
     async fn get_item_price(
         &self,
         Parameters(input): Parameters<ItemInput>,
+        context: RequestContext<rmcp::RoleServer>,
     ) -> Result<Json<ToolOutput>, McpError> {
+        self.require(&context, "market.read").await?;
         let item = self
             .current_valuation(&input.item_id, &input.league_id, &input.category_id, None)
             .await?;
@@ -262,7 +319,9 @@ impl McpServer {
     async fn get_item_valuation(
         &self,
         Parameters(input): Parameters<ValuationInput>,
+        context: RequestContext<rmcp::RoleServer>,
     ) -> Result<Json<ToolOutput>, McpError> {
+        self.require(&context, "market.read").await?;
         let item = self
             .current_valuation(
                 &input.item_id,
@@ -286,7 +345,9 @@ impl McpServer {
     async fn convert_item_price(
         &self,
         Parameters(input): Parameters<ConvertPriceInput>,
+        context: RequestContext<rmcp::RoleServer>,
     ) -> Result<Json<ToolOutput>, McpError> {
+        self.require(&context, "market.read").await?;
         validate_identifier(&input.target_currency_id, "targetCurrencyId")?;
         let item = self
             .current_valuation(
@@ -311,7 +372,9 @@ impl McpServer {
     async fn get_currency_rates(
         &self,
         Parameters(input): Parameters<LeagueInput>,
+        context: RequestContext<rmcp::RoleServer>,
     ) -> Result<Json<ToolOutput>, McpError> {
+        self.require(&context, "market.read").await?;
         validate_identifier(&input.league_id, "leagueId")?;
         let rates = self
             .database
@@ -329,7 +392,9 @@ impl McpServer {
     async fn get_price_history(
         &self,
         Parameters(input): Parameters<PriceHistoryInput>,
+        context: RequestContext<rmcp::RoleServer>,
     ) -> Result<Json<ToolOutput>, McpError> {
+        self.require(&context, "market.history.read").await?;
         validate_identifier(&input.item_id, "itemId")?;
         validate_identifier(&input.league_id, "leagueId")?;
         validate_range(input.from, input.to)?;
@@ -364,7 +429,9 @@ impl McpServer {
     async fn get_currency_history(
         &self,
         Parameters(input): Parameters<CurrencyInput>,
+        context: RequestContext<rmcp::RoleServer>,
     ) -> Result<Json<ToolOutput>, McpError> {
+        self.require(&context, "market.history.read").await?;
         validate_identifier(&input.currency_id, "currencyId")?;
         validate_identifier(&input.league_id, "leagueId")?;
         validate_range(input.from, input.to)?;
@@ -399,7 +466,9 @@ impl McpServer {
     async fn get_market_trends(
         &self,
         Parameters(input): Parameters<TrendsInput>,
+        context: RequestContext<rmcp::RoleServer>,
     ) -> Result<Json<ToolOutput>, McpError> {
+        self.require(&context, "market.analytics.read").await?;
         validate_identifier(&input.item_id, "itemId")?;
         validate_identifier(&input.league_id, "leagueId")?;
         validate_identifier(&input.category_id, "categoryId")?;
@@ -424,7 +493,9 @@ impl McpServer {
     async fn get_item_volatility(
         &self,
         Parameters(input): Parameters<TrendsInput>,
+        context: RequestContext<rmcp::RoleServer>,
     ) -> Result<Json<ToolOutput>, McpError> {
+        self.require(&context, "market.analytics.read").await?;
         validate_identifier(&input.item_id, "itemId")?;
         validate_identifier(&input.league_id, "leagueId")?;
         validate_identifier(&input.category_id, "categoryId")?;
@@ -453,7 +524,9 @@ impl McpServer {
     async fn discover_currencies(
         &self,
         Parameters(input): Parameters<LeagueInput>,
+        context: RequestContext<rmcp::RoleServer>,
     ) -> Result<Json<ToolOutput>, McpError> {
+        self.require(&context, "market.read").await?;
         validate_identifier(&input.league_id, "leagueId")?;
         let currencies: Vec<CurrencyOption> = self
             .conversion
@@ -470,7 +543,9 @@ impl McpServer {
     async fn convert_historical_item_price(
         &self,
         Parameters(input): Parameters<HistoricalConversionInput>,
+        context: RequestContext<rmcp::RoleServer>,
     ) -> Result<Json<ToolOutput>, McpError> {
+        self.require(&context, "market.history.read").await?;
         validate_identifier(&input.item_id, "itemId")?;
         validate_identifier(&input.league_id, "leagueId")?;
         validate_identifier(&input.category_id, "categoryId")?;
@@ -505,7 +580,11 @@ impl McpServer {
     #[tool(
         description = "Return the available local data source, supported market categories, health, and freshness."
     )]
-    async fn get_data_sources(&self) -> Result<Json<ToolOutput>, McpError> {
+    async fn get_data_sources(
+        &self,
+        context: RequestContext<rmcp::RoleServer>,
+    ) -> Result<Json<ToolOutput>, McpError> {
+        self.require(&context, "sources.read").await?;
         let health = self
             .database
             .source_health()
@@ -530,7 +609,11 @@ impl McpServer {
     #[tool(
         description = "Return recent local collection job status and safe event summaries without internal diagnostics or filesystem details."
     )]
-    async fn get_collection_status(&self) -> Result<Json<ToolOutput>, McpError> {
+    async fn get_collection_status(
+        &self,
+        context: RequestContext<rmcp::RoleServer>,
+    ) -> Result<Json<ToolOutput>, McpError> {
+        self.require(&context, "collection.status.read").await?;
         let status = self
             .database
             .collection_status()
@@ -546,6 +629,99 @@ impl McpServer {
             observed,
             freshness_status(observed),
         ))
+    }
+
+    #[tool(
+        description = "Request a supported poe.ninja market refresh using THOTH's existing collection service. Requires market.refresh permission and obeys the desktop network access policy."
+    )]
+    async fn request_market_refresh(
+        &self,
+        Parameters(input): Parameters<MarketRefreshInput>,
+        context: RequestContext<rmcp::RoleServer>,
+    ) -> Result<Json<ToolOutput>, McpError> {
+        let identity = self.require(&context, "market.refresh").await?;
+        validate_identifier(&input.league_id, "leagueId")?;
+        let leagues = self.database.leagues(true).await.map_err(database_error)?;
+        if !leagues.iter().any(|league| league.id == input.league_id) {
+            return Err(invalid(
+                "leagueId must identify a currently supported league",
+            ));
+        }
+        let category_ids = input.category_ids.unwrap_or_default();
+        if category_ids.len() > 12 {
+            return Err(invalid("at most 12 category IDs may be requested"));
+        }
+        let categories = self
+            .database
+            .market_categories(true)
+            .await
+            .map_err(database_error)?;
+        let mut unique = std::collections::HashSet::new();
+        if category_ids
+            .iter()
+            .any(|id| !unique.insert(id) || !categories.iter().any(|category| &category.id == id))
+        {
+            return Err(invalid(
+                "category IDs must be unique supported and enabled market categories",
+            ));
+        }
+        let decision = self
+            .permissions
+            .request_refresh(
+                &identity,
+                &input.league_id,
+                &category_ids,
+                input.approval_id.as_deref(),
+            )
+            .await
+            .map_err(database_error)?;
+        match decision {
+            permissions::RefreshDecision::Denied(message) => {
+                Err(McpError::invalid_request(message, None))
+            }
+            permissions::RefreshDecision::Pending(approval) => Ok(output(
+                json!({"status":"pending_approval","approval":approval}),
+                None,
+                "approvalRequired",
+            )),
+            permissions::RefreshDecision::Allowed => {
+                let Some(collector) = &self.collector else {
+                    return Err(McpError::internal_error(
+                        "market collection service is unavailable",
+                        None,
+                    ));
+                };
+                let started = std::time::Instant::now();
+                let run_id = collector
+                    .start_manual(CollectionRequest {
+                        league_id: Some(input.league_id.clone()),
+                        category_id: None,
+                        category_ids: (!category_ids.is_empty()).then_some(category_ids.clone()),
+                        security_context: Some(crate::collection::SecurityCollectionContext {
+                            client_id: identity.client_id.clone(),
+                            transport: identity.transport.clone(),
+                            approval_id: input.approval_id.clone(),
+                        }),
+                    })
+                    .await
+                    .map_err(database_error)?;
+                self.permissions
+                    .complete_refresh(
+                        &identity,
+                        &input.league_id,
+                        &category_ids,
+                        started.elapsed().as_millis().min(i64::MAX as u128) as i64,
+                        true,
+                    )
+                    .await
+                    .map_err(database_error)?;
+                Ok(output(
+                    json!({"status":"started","runId":run_id,"sourceId":"poe_ninja","leagueId":input.league_id,"categoryIds":category_ids}),
+                    None,
+                    "requestAccepted",
+                ))
+            }
+        }
     }
 
     async fn current_valuation(
@@ -585,8 +761,9 @@ impl ServerHandler for McpServer {
     async fn list_resources(
         &self,
         _request: Option<PaginatedRequestParams>,
-        _context: RequestContext<rmcp::RoleServer>,
+        context: RequestContext<rmcp::RoleServer>,
     ) -> Result<ListResourcesResult, McpError> {
+        self.require(&context, "market.read").await?;
         let resources = [
             ("thoth://leagues", "leagues", "Locally known leagues"),
             (
@@ -624,8 +801,14 @@ impl ServerHandler for McpServer {
     async fn read_resource(
         &self,
         request: ReadResourceRequestParams,
-        _context: RequestContext<rmcp::RoleServer>,
+        context: RequestContext<rmcp::RoleServer>,
     ) -> Result<ReadResourceResponse, McpError> {
+        let permission = match request.uri.as_str() {
+            "thoth://sources" => "sources.read",
+            "thoth://collection/status" => "collection.status.read",
+            _ => "market.read",
+        };
+        self.require(&context, permission).await?;
         let (data, observation_timestamp) = match request.uri.as_str() {
             "thoth://leagues" => (
                 serde_json::to_value(self.database.leagues(false).await.map_err(database_error)?),
@@ -745,16 +928,23 @@ impl ServerHandler for McpServer {
     }
 }
 
-pub async fn serve(database: Database, mode: McpMode) -> Result<(), Box<dyn std::error::Error>> {
+pub async fn serve(
+    database: Database,
+    collector: Arc<CollectionService>,
+    mode: McpMode,
+) -> Result<(), Box<dyn std::error::Error>> {
     match mode {
-        McpMode::Stdio => serve_stdio(database).await,
-        McpMode::Http { port } => serve_http(database, port).await,
+        McpMode::Stdio => serve_stdio(database, collector).await,
+        McpMode::Http { port } => serve_http(database, collector, port).await,
     }
 }
 
-async fn serve_stdio(database: Database) -> Result<(), Box<dyn std::error::Error>> {
+async fn serve_stdio(
+    database: Database,
+    collector: Arc<CollectionService>,
+) -> Result<(), Box<dyn std::error::Error>> {
     use rmcp::service::ServiceExt;
-    let running = McpServer::new(database)
+    let running = McpServer::new(database, Some(collector), true)
         .serve(rmcp::transport::stdio())
         .await?;
     let cancellation = running.cancellation_token();
@@ -769,7 +959,11 @@ async fn serve_stdio(database: Database) -> Result<(), Box<dyn std::error::Error
     Ok(())
 }
 
-async fn serve_http(database: Database, port: u16) -> Result<(), Box<dyn std::error::Error>> {
+async fn serve_http(
+    database: Database,
+    collector: Arc<CollectionService>,
+    port: u16,
+) -> Result<(), Box<dyn std::error::Error>> {
     let cancellation = CancellationToken::new();
     let config = StreamableHttpServerConfig::default()
         .with_json_response(true)
@@ -783,12 +977,24 @@ async fn serve_http(database: Database, port: u16) -> Result<(), Box<dyn std::er
         ])
         .enforce_origin_validation()
         .with_cancellation_token(cancellation.clone());
+    let auth_database = database.clone();
     let service: StreamableHttpService<McpServer, LocalSessionManager> = StreamableHttpService::new(
-        move || Ok(McpServer::new(database.clone())),
+        move || {
+            Ok(McpServer::new(
+                database.clone(),
+                Some(collector.clone()),
+                false,
+            ))
+        },
         Arc::new(LocalSessionManager::default()),
         config,
     );
-    let router = axum::Router::new().route_service("/mcp", service);
+    let router = axum::Router::new()
+        .route_service("/mcp", service)
+        .route_layer(axum::middleware::from_fn_with_state(
+            PermissionService::new(auth_database),
+            permissions::http_auth,
+        ));
     let listener = tokio::net::TcpListener::bind(("127.0.0.1", port)).await?;
     let address = listener.local_addr()?;
     tracing::info!(address = %address, path = "/mcp", "THOTH MCP Streamable HTTP listening on loopback");

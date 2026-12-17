@@ -34,6 +34,8 @@ Implement MCP service independently of the UI with stdio and Streamable HTTP, sc
 
 Implement disabled/ask/approved-source modes, client registration and permission checks, origin validation, authentication for non-loopback listeners, allowlists and DNS/resolved-address protection, limits, credential isolation, and audit logging. Make remote access opt-in. Verify denied/approved paths and ensure clients cannot alter their own permissions.
 
+**Implementation record:** Implemented on `feature/phase-05-permissions-security` with authenticated loopback HTTP, registered stdio identity, a shared Rust permission service, client and source grants, bounded approvals, secure credential lifecycle, audit retention, and the shared-collector refresh tool. The Phase 05 report records verification and limitations. It is not merged to `main`.
+
 ## Phase 06 — Desktop dashboard and market explorer
 
 Build the navigation shell, dashboard, explorer/search/filter/detail views, current values, history, source freshness, and collection status. Use typed backend commands and Recharts for initial graphs. Verify empty, stale, unavailable, and populated states.

@@ -24,6 +24,15 @@ static NEXT_RUN_ID: AtomicU64 = AtomicU64::new(1);
 pub struct CollectionRequest {
     pub league_id: Option<String>,
     pub category_id: Option<String>,
+    pub category_ids: Option<Vec<String>>,
+    pub security_context: Option<SecurityCollectionContext>,
+}
+
+#[derive(Debug, Clone)]
+pub struct SecurityCollectionContext {
+    pub client_id: String,
+    pub transport: String,
+    pub approval_id: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, Serialize)]
@@ -146,9 +155,23 @@ impl CollectionService {
         }
 
         self.database.mark_source_attempted().await?;
-        let (leagues, _) = match self.source.fetch_leagues(cancellation).await {
+        let request_audit = request.security_context.clone();
+        let discovery_started = std::time::Instant::now();
+        let (leagues, discovery_metadata) = match self.source.fetch_leagues(cancellation).await {
             Ok(result) => result,
             Err(error) => {
+                self.log_network_event(
+                    request_audit.as_ref(),
+                    None,
+                    &[],
+                    match &error {
+                        SourceError::HttpStatus(code) => Some(*code),
+                        _ => None,
+                    },
+                    discovery_started.elapsed().as_millis(),
+                    Some(source_failure_class(&error)),
+                )
+                .await?;
                 let message = safe_error_message(&error);
                 self.database
                     .update_source_health("degraded", Some(&message), false)
@@ -166,6 +189,15 @@ impl CollectionService {
                 return Err(AppError::Source(error));
             }
         };
+        self.log_network_event(
+            request_audit.as_ref(),
+            None,
+            &[],
+            Some(discovery_metadata.http_status),
+            discovery_started.elapsed().as_millis(),
+            None,
+        )
+        .await?;
         self.database.discover_leagues(&leagues).await?;
 
         let selected = if let Some(league_id) = request.league_id.as_ref() {
@@ -197,6 +229,23 @@ impl CollectionService {
                 .find(|category| category.id == *category_id)
                 .ok_or_else(|| AppError::InvalidSetting("unknown market category".into()))?;
             vec![category]
+        } else if let Some(category_ids) = request.category_ids.as_ref() {
+            let available = self.database.market_categories(true).await?;
+            let mut selected = Vec::with_capacity(category_ids.len());
+            for category_id in category_ids {
+                selected.push(
+                    available
+                        .iter()
+                        .find(|category| &category.id == category_id)
+                        .cloned()
+                        .ok_or_else(|| {
+                            AppError::InvalidSetting(
+                                "unknown, disabled, or unsupported market category".into(),
+                            )
+                        })?,
+                );
+            }
+            selected
         } else {
             self.database.market_categories(true).await?
         };
@@ -236,7 +285,14 @@ impl CollectionService {
             };
             summary.leagues_collected += 1;
             let (retrieved, stored, completed, unavailable, failed, cancelled) = self
-                .collect_league(job_id, &league, &categories, concurrency, cancellation)
+                .collect_league(
+                    job_id,
+                    &league,
+                    &categories,
+                    concurrency,
+                    cancellation,
+                    request_audit.as_ref(),
+                )
                 .await?;
             summary.records_retrieved += retrieved;
             summary.records_stored += stored;
@@ -282,6 +338,7 @@ impl CollectionService {
         categories: &[MarketCategory],
         concurrency: usize,
         cancellation: &CancellationToken,
+        security_context: Option<&SecurityCollectionContext>,
     ) -> Result<(i64, i64, usize, usize, usize, bool), AppError> {
         let mut categories = categories.iter().cloned();
         let mut pending = FuturesUnordered::new();
@@ -292,6 +349,7 @@ impl CollectionService {
                     league.clone(),
                     category,
                     cancellation.clone(),
+                    security_context.cloned(),
                 ));
             }
         }
@@ -330,6 +388,7 @@ impl CollectionService {
                         league.clone(),
                         category,
                         cancellation.clone(),
+                        security_context.cloned(),
                     ));
                 }
             }
@@ -357,7 +416,9 @@ impl CollectionService {
         league: League,
         category: MarketCategory,
         cancellation: CancellationToken,
+        security_context: Option<SecurityCollectionContext>,
     ) -> Result<CategoryResult, SourceError> {
+        let request_started = std::time::Instant::now();
         let (overview, metadata) = match self
             .source
             .fetch_overview(&league, &category, &cancellation)
@@ -365,6 +426,16 @@ impl CollectionService {
         {
             Ok(result) => result,
             Err(SourceError::HttpStatus(404)) => {
+                self.log_network_event(
+                    security_context.as_ref(),
+                    Some(&league.id),
+                    &[category.id.clone()],
+                    Some(404),
+                    request_started.elapsed().as_millis(),
+                    Some("http_404"),
+                )
+                .await
+                .map_err(|_| SourceError::Cache)?;
                 self.database
                     .log_collection_event(
                         Some(job_id),
@@ -379,6 +450,19 @@ impl CollectionService {
                 return Ok(CategoryResult::Unavailable);
             }
             Err(error) => {
+                self.log_network_event(
+                    security_context.as_ref(),
+                    Some(&league.id),
+                    &[category.id.clone()],
+                    match &error {
+                        SourceError::HttpStatus(code) => Some(*code),
+                        _ => None,
+                    },
+                    request_started.elapsed().as_millis(),
+                    Some(source_failure_class(&error)),
+                )
+                .await
+                .map_err(|_| SourceError::Cache)?;
                 let message = safe_error_message(&error);
                 self.database
                     .log_collection_event(
@@ -394,6 +478,16 @@ impl CollectionService {
                 return Err(error);
             }
         };
+        self.log_network_event(
+            security_context.as_ref(),
+            Some(&league.id),
+            &[category.id.clone()],
+            Some(metadata.http_status),
+            request_started.elapsed().as_millis(),
+            None,
+        )
+        .await
+        .map_err(|_| SourceError::Cache)?;
         let rows = overview.observations.len() as i64;
         let reference_currency = overview.reference_currency.as_deref().unwrap_or("none");
         let checked_at = metadata.collection_checked_at();
@@ -419,6 +513,34 @@ impl CollectionService {
             .map_err(|_| SourceError::Cache)?;
         Ok(CategoryResult::Stored(rows))
     }
+
+    async fn log_network_event(
+        &self,
+        context: Option<&SecurityCollectionContext>,
+        league_id: Option<&str>,
+        categories: &[String],
+        http_status: Option<u16>,
+        duration_ms: u128,
+        failure: Option<&str>,
+    ) -> Result<(), AppError> {
+        let categories_json = serde_json::to_string(categories).unwrap_or_else(|_| "[]".into());
+        let (client_id, transport, operation, approval_id) = match context {
+            Some(context) => (
+                Some(context.client_id.as_str()),
+                context.transport.as_str(),
+                "request_market_refresh",
+                context.approval_id.as_deref(),
+            ),
+            None => (None, "system", "market_collection", None),
+        };
+        sqlx::query("INSERT INTO network_audit(client_id,transport,operation,source_id,league_id,category_ids_json,decision,approval_id,http_status,duration_ms,failure_classification) VALUES(?,?,?,'poe_ninja',?,?,?, ?,?,?,?)")
+            .bind(client_id).bind(transport).bind(operation).bind(league_id).bind(categories_json)
+            .bind(if failure.is_some() { "failed" } else { "completed" })
+            .bind(approval_id).bind(http_status.map(i64::from))
+            .bind(duration_ms.min(i64::MAX as u128) as i64).bind(failure)
+            .execute(&self.database.pool).await?;
+        Ok(())
+    }
 }
 
 enum CategoryResult {
@@ -433,5 +555,17 @@ fn safe_error_message(error: &SourceError) -> String {
         }
         SourceError::HttpStatus(code) => format!("Market source returned HTTP {code}"),
         other => other.to_string(),
+    }
+}
+
+fn source_failure_class(error: &SourceError) -> &'static str {
+    match error {
+        SourceError::Timeout => "timeout",
+        SourceError::HttpStatus(_) => "http_error",
+        SourceError::RateLimited => "rate_limited",
+        SourceError::ResponseTooLarge => "response_too_large",
+        SourceError::UnapprovedHost => "network_policy_rejected",
+        SourceError::Cancelled => "cancelled",
+        _ => "source_failure",
     }
 }

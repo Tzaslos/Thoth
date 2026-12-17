@@ -27,6 +27,12 @@ async-trait = "0.1"
 axum = { version = "0.8", default-features = false, features = ["http1", "tokio"] }
 futures-util = "0.3"
 httpdate = "1"
+http = "1"
+keyring = { version = "3.6.3", default-features = false, features = ["windows-native"] }
+base64 = "0.22"
+sha2 = "0.10"
+subtle = "2"
+uuid = { version = "1", features = ["v4"] }
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
 rmcp = { version = "=3.15.0", default-features = false, features = ["macros", "schemars", "server", "transport-io", "transport-streamable-http-server"] }
 serde = { version = "1", features = ["derive"] }

@@ -1,5 +1,15 @@
 # Change log
 
+## 2026-12-17 — Phase 05 permissions, security and MCP management
+
+- Added migration 0005 for registered clients, client permissions, credential hashes, source grants, network approvals and security audit.
+- Added shared Rust authorization for MCP tools and resources, registered stdio identity, and individual bearer authentication for loopback Streamable HTTP.
+- Added one-time HTTP credentials stored in Windows Credential Manager with rotation and revocation.
+- Added Disabled, Ask and Approved sources policies and the `request_market_refresh` MCP tool. Refresh requests validate supported IDs and use the existing collector.
+- Restricted poe.ninja to fixed HTTPS paths, no redirects, public resolved addresses pinned for each request, bounded timeouts and response size.
+- Added MCP Management and Permissions and Network Access desktop sections, including approval actions and audit retention.
+- Scheduled collection remains independent of the AI network policy.
+
 ## 2026-12-17 — MCP resource observation timestamps
 
 - Requirement: Distinguish resource retrieval time from the underlying market observation, keep last successful collection separate, and avoid reporting empty or configuration-only data as fresh market data.

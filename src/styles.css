@@ -15,6 +15,10 @@
 
 * { box-sizing: border-box; }
 body { margin: 0; min-width: 900px; min-height: 100vh; }
+.app-shell { display: flow-root; min-height: 100vh; }
+.sidebar { height: 100vh; overflow-y: auto; }
+.main-content { min-width: 0; }
+.analytics-page { min-width: 0; }
 button { font: inherit; cursor: pointer; }
 button:disabled { cursor: default; }
 

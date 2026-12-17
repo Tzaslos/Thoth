@@ -4,7 +4,7 @@ Local-first market intelligence for Path of Exile 2. THOTH owns market collectio
 
 ## Project status
 
-Phase 01 establishes the Windows desktop shell, local Rust backend, SQLite settings store, and migration path. Market collection, analytics, and MCP are not implemented yet.
+Phase 02 adds a Rust poe.ninja adapter, a cache-aware collection service, current market storage, and local collection controls. Historical analytics and MCP remain future phases.
 
 ## Prerequisites
 
@@ -39,7 +39,13 @@ npm run tauri:build
 
 By default, application data is stored under Tauri's app data directory for the current user, normally `%APPDATA%\com.thoth.market-intelligence\thoth.sqlite3`. Set the machine-specific `THOTH_DATABASE_PATH` environment variable before launch to use another local path. The path displayed by the app's local workspace card is authoritative for the running installation. THOTH creates the parent directory and database on first launch.
 
-SQLx applies embedded, ordered SQL files in `src-tauri/migrations/` on startup and tracks completed migrations in `_sqlx_migrations`. Initialization is safe to repeat. The initial migration creates `app_settings` and seeds `deployment_mode=standalone` and `log_level=info`. Database files and SQLite journals are excluded by `.gitignore`.
+SQLx applies embedded, ordered SQL files in `src-tauri/migrations/` on startup and tracks completed migrations in `_sqlx_migrations`. Initialization is safe to repeat. Migration 0001 creates `app_settings`; migration 0002 adds source, league, category, current valuation, exchange-rate, collection-job, log, and HTTP-cache tables without changing existing settings. Database files and SQLite journals are excluded by `.gitignore`.
+
+## Market collection
+
+The desktop Settings page controls poe.ninja, automatic collection, interval, concurrency, timeout/retries, leagues, and categories. The Collection page can trigger a manual run and inspect recent jobs/source health. The Rust backend uses only poe.ninja's documented HTTPS PoE2 economy endpoints; see [market data sources](docs/market-data-sources.md), [collection engine](docs/collection-engine.md), and [Phase 02 database](docs/database-phase-02.md).
+
+For collection without the desktop window, build the service binary with `cargo build --release --manifest-path src-tauri/Cargo.toml --bin thoth-service`, then launch `src-tauri/target/release/thoth-service.exe`. Run one complete configured cycle with `--once`; run a controlled endpoint check with `--live-check`. The service shares the database selected by `THOTH_DATABASE_PATH`, or the same per-user app-data database as the desktop on Windows. Do not run desktop and service against different database paths if they should share collection state.
 
 ## Checks
 
@@ -50,7 +56,7 @@ npm test
 cargo test --manifest-path src-tauri/Cargo.toml
 ```
 
-The frontend and Rust suites check navigation, local settings initialization/persistence, migration repeatability, and controlled database errors. Rust/Tauri commands on Windows should run in a Visual Studio 2022 Developer Command Prompt (or after calling its `VsDevCmd.bat`) so the MSVC compiler and linker are on `PATH`. `npm run tauri:dev` is the interactive desktop launch command. Initial launch remains local and does not require internet access once the application has been built.
+The frontend and Rust suites check navigation, local settings initialization/persistence, migration repeatability, collection normalization, cache behavior, and collection failure handling. Rust/Tauri commands on Windows should run in a Visual Studio 2022 Developer Command Prompt (or after calling its `VsDevCmd.bat`) so the MSVC compiler and linker are on `PATH`. `npm run tauri:dev` is the interactive desktop launch command. Collection requires an internet connection; the app shell and local settings remain available offline.
 
 ## Project documents
 

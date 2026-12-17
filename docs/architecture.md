@@ -1,6 +1,6 @@
 # THOTH architecture
 
-Status: Phase 00 proposal based on the approved Technical Implementation Specification v1.0, dated 17 December 2026. This document records architecture; it does not authorize starting Phase 01.
+Status: Architecture proposal based on the approved Technical Implementation Specification v1.0, dated 17 December 2026. Phase 01 and Phase 02 implementation records are appended below; later phase boundaries remain in effect.
 
 ## System boundaries
 
@@ -85,3 +85,12 @@ No automatic trading, in-game interaction, game-memory reading, player authentic
 - The frontend capability grants `core:default` to the main window only. No filesystem, shell, HTTP, or SQL plugin is enabled. The frontend has no arbitrary network access and stores no database logic.
 - Logging uses `tracing` with an environment filter and stderr formatter. Persistent log rotation is not yet configured.
 - No collection, external API, market calculation, MCP, or network-permission feature was added.
+
+## Phase 02 implementation record
+
+- The `MarketSource` trait separates source retrieval from collection and persistence. `PoeNinjaSource` owns private serde DTOs and maps them into source-neutral leagues, categories, market observations, and currency-rate observations. The adapter uses only the documented `/leagues`, exchange overview, and stash item overview routes.
+- The Rust HTTP layer enforces HTTPS, exact `poe.ninja` host, no redirects, configurable timeout, 4 MiB response cap, descriptive User-Agent, conditional ETag/Last-Modified requests, cache freshness, 304 body reuse, and bounded backoff. HTTP cache bodies and validators are stored locally in `http_response_cache`.
+- Migration 0002 adds current-state tables and collection tracking while preserving Phase 01 settings. Market writes occur in per-category SQLite transactions. No immutable price history or analytics was introduced; those remain Phase 03.
+- A Tokio collection service performs league discovery, selected-league and enabled-category collection with at most two requests concurrently, manual runs, scheduled runs, and cancellation. The desktop creates the service without binding it to the window lifetime; `thoth-service` runs the same backend independently.
+- Typed Tauri commands expose league/category lists, category enablement, manual run/cancel, job status, and source health. Settings drive collection; TypeScript does not access external market URLs.
+- The compact Collection page supports manual trigger and status inspection; its configuration lives in Settings. The full market dashboard remains Phase 06.

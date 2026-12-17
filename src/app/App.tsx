@@ -21,6 +21,8 @@ import {
   WifiOff,
 } from "lucide-react";
 import { invoke } from "@tauri-apps/api/core";
+import CollectionPage from "../features/collection/CollectionPage";
+import CollectionSettings from "../features/collection/CollectionSettings";
 
 type AppInfo = {
   version: string;
@@ -170,9 +172,11 @@ function App() {
 
         <div className="mx-auto max-w-[1440px] px-9 pb-12 pt-9">
           {activePage === "Overview" ? (
-            <Overview appInfo={appInfo} ready={settingsReady} error={error} />
+            <Overview appInfo={appInfo} ready={settingsReady} error={error} onCollection={() => setActivePage("Collection")} />
           ) : activePage === "Settings" && settingsReady ? (
             <SettingsPage appInfo={appInfo} settings={settings} error={error} onSave={saveSetting} />
+          ) : activePage === "Collection" ? (
+            <CollectionPage />
           ) : (
             <EmptyPage title={activePage} onBack={() => setActivePage("Overview")} />
           )}
@@ -223,6 +227,8 @@ function SettingsPage({
         </div>
       </section>
 
+      <CollectionSettings settings={settings} onSave={onSave} />
+
       <section className="mb-3 rounded-xl border border-line bg-panel">
         <div className="border-b border-line px-5 py-4"><h2 className="m-0 text-[12px] font-medium text-[#d7ddd8]">Logging</h2><p className="mb-0 mt-1 text-[10px] text-muted">Choose the minimum event level for the local backend.</p></div>
         <div className="grid gap-5 px-5 py-5 sm:grid-cols-[1fr_1.4fr] sm:items-end">
@@ -246,7 +252,7 @@ function SettingsPage({
   );
 }
 
-function Overview({ appInfo, ready, error }: { appInfo: AppInfo | null; ready: boolean; error: string | null }) {
+function Overview({ appInfo, ready, error, onCollection }: { appInfo: AppInfo | null; ready: boolean; error: string | null; onCollection: () => void }) {
   if (!ready) {
     return <div className="flex min-h-[60vh] items-center justify-center gap-3 text-sm text-muted"><LoaderCircle size={18} className="animate-spin text-moss" />Opening local workspace…</div>;
   }
@@ -262,7 +268,7 @@ function Overview({ appInfo, ready, error }: { appInfo: AppInfo | null; ready: b
           <h1 className="m-0 text-[28px] font-medium tracking-[-0.035em] text-paper">Good to have you back.</h1>
           <p className="mb-0 mt-2 text-[12px] text-muted">Your local market workspace is ready when you are.</p>
         </div>
-        <button type="button" disabled className="flex h-9 items-center gap-2 rounded-lg border border-line bg-[#1a1e1b] px-3 text-[11px] text-[#68716a]" title="Collection will be added in a later phase"><Activity size={13} />Collection not configured</button>
+        <button type="button" onClick={onCollection} className="flex h-9 items-center gap-2 rounded-lg border border-line bg-[#1a1e1b] px-3 text-[11px] text-[#aab5ab] hover:border-[#465047]"><Activity size={13} />Collection status</button>
       </div>
 
       <div className="mt-8 grid grid-cols-4 gap-3">
@@ -303,7 +309,7 @@ function Overview({ appInfo, ready, error }: { appInfo: AppInfo | null; ready: b
           </div>
         </section>
       </div>
-      <div className="mt-5 flex items-center gap-2 rounded-lg border border-[#303930] bg-[#171c18] px-4 py-3 text-[10px] text-[#899489]"><ShieldCheck size={13} className="shrink-0 text-moss" /><span>THOTH stores its application settings locally. Market collection and AI connections are not part of this foundation phase.</span></div>
+      <div className="mt-5 flex items-center gap-2 rounded-lg border border-[#303930] bg-[#171c18] px-4 py-3 text-[10px] text-[#899489]"><ShieldCheck size={13} className="shrink-0 text-moss" /><span>THOTH stores settings and collected market data locally. Analytics and AI connections remain future work.</span></div>
     </>
   );
 }

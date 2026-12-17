@@ -2,6 +2,15 @@
 
 Changes to approved requirements and architecture are recorded here with the original requirement, proposed change, and reason. Routine implementation details do not need an entry.
 
+## 2026-12-17 — Phase 02 market collection
+
+- Requirement: Add a documented PoE2 public-market source, cache-aware HTTP adapter, collection jobs, current valuations, source health, scheduler, independent service entrypoint, and typed UI commands without implementing historical analytics or MCP.
+- Change: Added a Rust poe.ninja adapter for league, exchange, and stash endpoints; validates normalized observations; adds Rustls HTTPS with approved-host validation, response limits, conditional caching and bounded retries; adds migration 0002 for source/category/league/current-value/rate/job/log/cache data; and adds a shared collection engine and `thoth-service` binary. Settings now control source, categories, leagues, schedule, concurrency, timeout, retries and optional contact. The UI includes collection settings and a compact operational status/manual-run page.
+- Reason: Implement the user-approved Phase 02 scope on `feature/phase-02-market-collection` while keeping request execution and persistence in Rust.
+- Architecture deviations: No historical snapshot table was added; no TypeScript network client, MCP, or Phase 03 analytics were added. Category support is seeded from the documented endpoint types because the API has no category discovery endpoint.
+- Verification: 22 Rust tests passed; 3 frontend tests passed; `npm ci` completed with zero reported vulnerabilities; TypeScript/Vite production build passed; Rust all-target check and optimized release build passed. The controlled live check on 2026-12-17 returned league `Conquerors of Wraeclast`, HTTP 200 and 53 Currency lines/rates, and HTTP 200 and 178 UniqueWeapons items. A temporary database was removed after the check.
+- Runtime note: request timeout, retry limit, and User-Agent contact are used when the source client starts; restart the process to apply changes to those values. Schedule and selection settings are reloaded by the collector.
+
 ## 2026-12-17 — Phase 00 baseline
 
 - Requirement: Establish project documentation and architecture before implementation.

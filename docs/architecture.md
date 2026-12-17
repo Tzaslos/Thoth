@@ -102,3 +102,10 @@ No automatic trading, in-game interaction, game-memory reading, player authentic
 - Rust analytics reads bounded records from SQLite. See [analytics methodology](analytics-methodology.md) for movement, sample means, log-return volatility, and insufficient/stale data behavior.
 - Retention defaults to unlimited; configured cleanup counts and deletes only snapshots, requires an explicit UI confirmation, executes transactionally, and records a collection log entry. See [retention policy](retention-policy.md).
 - The Analytics view keeps stash valuations and currency exchange rates separate and renders saved observations and rolling averages with Recharts. It does not fetch market data itself.
+
+## Phase 04 implementation record
+
+- The project MSRV is Rust 1.88.0. Dependencies are locked to a Rust-1.88-compatible graph; `rmcp` is exactly 3.15.0 with macros, schema, server, stdio and Streamable HTTP server features only.
+- The independent `thoth-mcp` binary initializes the same local database and migrations as desktop/service processes, without starting collection. It exposes stdio and loopback-only Streamable HTTP at `/mcp` (default port 13306). Stdout is reserved for protocol messages. Phase 04 has no non-loopback mode, authentication, per-client permission system, or state-changing tool.
+- Thirteen specification tools and six read-only resources call existing Rust analytics/database services. Current and historical conversion use the game's collected exchange map, preserve the original valuation, and return quality and observation metadata. Currency choice is discovered from local records. Migration 0004 links current price rows to matching collection jobs, adds indexed exchange lookup and local preferred-display-currency storage, and leaves immutable snapshots unchanged. Missing legacy reference metadata is resolved from saved exchange snapshots at read time.
+- The Valuation page searches saved items, shows original and converted amounts, supports local display-currency preference, and charts stored historical conversions. See the Phase 04 completion report for compatibility and test evidence.

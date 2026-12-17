@@ -20,7 +20,7 @@ fn temporary_database_path(label: &str) -> std::path::PathBuf {
 async fn fresh_database_initializes_and_repeated_initialization_is_safe() {
     let path = temporary_database_path("fresh");
     let database = Database::connect(&path).await.expect("initialize database");
-    assert_eq!(database.applied_migrations().await.unwrap(), 3);
+    assert_eq!(database.applied_migrations().await.unwrap(), 4);
     let defaults = database.settings().await.unwrap();
     assert!(defaults.contains(&("deployment_mode".into(), "standalone".into())));
     assert!(defaults.contains(&("log_level".into(), "info".into())));
@@ -30,8 +30,8 @@ async fn fresh_database_initializes_and_repeated_initialization_is_safe() {
     drop(database);
 
     let reopened = Database::connect(&path).await.expect("reopen database");
-    assert_eq!(reopened.applied_migrations().await.unwrap(), 3);
-    assert_eq!(reopened.settings().await.unwrap().len(), 12);
+    assert_eq!(reopened.applied_migrations().await.unwrap(), 4);
+    assert_eq!(reopened.settings().await.unwrap().len(), 13);
     drop(reopened);
     let _ = std::fs::remove_file(&path);
     let _ = std::fs::remove_file(path.with_extension("sqlite3-wal"));
@@ -65,7 +65,7 @@ async fn phase_one_database_migrates_without_losing_existing_settings() {
     let database = Database::connect(&path)
         .await
         .expect("apply Phase 02 migration");
-    assert_eq!(database.applied_migrations().await.unwrap(), 3);
+    assert_eq!(database.applied_migrations().await.unwrap(), 4);
     assert!(database
         .settings()
         .await
@@ -157,6 +157,94 @@ async fn phase_two_database_upgrade_preserves_current_values_and_repairs_cached_
         2
     );
     pool.close().await;
+    let _ = std::fs::remove_file(&path);
+    let _ = std::fs::remove_file(path.with_extension("sqlite3-wal"));
+    let _ = std::fs::remove_file(path.with_extension("sqlite3-shm"));
+}
+
+#[tokio::test]
+async fn phase_three_upgrade_links_current_jobs_and_keeps_snapshots_immutable() {
+    let path = temporary_database_path("phase-three");
+    let options = sqlx::sqlite::SqliteConnectOptions::new()
+        .filename(&path)
+        .create_if_missing(true)
+        .foreign_keys(true);
+    let pool = sqlx::SqlitePool::connect_with(options).await.unwrap();
+    let phase_three = sqlx::migrate::Migrator {
+        migrations: Cow::Owned(
+            MIGRATOR
+                .iter()
+                .filter(|migration| migration.version <= 3)
+                .cloned()
+                .collect(),
+        ),
+        ignore_missing: false,
+        locking: true,
+        no_tx: false,
+    };
+    phase_three.run(&pool).await.unwrap();
+    sqlx::query("INSERT INTO leagues (league_id, name) VALUES ('League One', 'League One')")
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query("INSERT INTO collection_jobs (source_id, league_id, started_at, status) VALUES ('poe_ninja', 'League One', '2023-11-14T22:13:20Z', 'completed')")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let job_id: i64 = sqlx::query_scalar("SELECT job_id FROM collection_jobs LIMIT 1")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    sqlx::query("INSERT INTO market_items (item_id, item_name, category_id) VALUES ('stash:UniqueWeapons:test', 'Test Sword', 'unique_weapons'), ('exchange:Currency:chaos', 'Chaos Orb', 'currency')")
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query("INSERT INTO current_market_prices (item_id, league_id, source_id, category_id, primary_value, observed_at) VALUES ('stash:UniqueWeapons:test', 'League One', 'poe_ninja', 'unique_weapons', 10, '2023-11-14T22:13:20.000Z')")
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query("INSERT INTO market_price_snapshots (item_id, league_id, source_id, category_id, primary_value, source_observed_at, collection_job_id) VALUES ('stash:UniqueWeapons:test', 'League One', 'poe_ninja', 'unique_weapons', 10, 1700000000, ?)")
+        .bind(job_id)
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query("INSERT INTO currency_rate_snapshots (currency_id, currency_name, item_id, league_id, source_id, category_id, reference_currency, exchange_rate, primary_value, source_observed_at, collection_job_id) VALUES ('chaos', 'Chaos Orb', 'exchange:Currency:chaos', 'League One', 'poe_ninja', 'currency', 'divine', 25.34, 0.03947, 1700000000, ?)")
+        .bind(job_id)
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    MIGRATOR.run(&pool).await.unwrap();
+    let linked_job: Option<i64> = sqlx::query_scalar(
+        "SELECT collection_job_id FROM current_market_prices WHERE item_id = 'stash:UniqueWeapons:test'",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    let snapshot_reference: Option<String> = sqlx::query_scalar(
+        "SELECT reference_currency FROM market_price_snapshots WHERE item_id = 'stash:UniqueWeapons:test'",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(linked_job, Some(job_id));
+    assert_eq!(snapshot_reference, None);
+    assert!(sqlx::query("UPDATE market_price_snapshots SET primary_value = 20 WHERE item_id = 'stash:UniqueWeapons:test'")
+        .execute(&pool)
+        .await
+        .is_err());
+    pool.close().await;
+
+    let database = Database::connect(&path).await.unwrap();
+    assert_eq!(
+        database
+            .currency_reference_for_price("League One", "poe_ninja", Some(job_id), 1_700_000_000,)
+            .await
+            .unwrap()
+            .map(|value| value.0),
+        Some("divine".into())
+    );
+    drop(database);
     let _ = std::fs::remove_file(&path);
     let _ = std::fs::remove_file(path.with_extension("sqlite3-wal"));
     let _ = std::fs::remove_file(path.with_extension("sqlite3-shm"));

@@ -1,5 +1,13 @@
 # Change log
 
+## 2026-12-17 — Phase 04 MCP server and currency conversion
+
+- Requirement: Provide a standalone read-only MCP server over stdio and Streamable HTTP, local market discovery/pricing tools and resources, and current/historical currency conversion shared with the desktop Valuation page.
+- Change: Added standalone `thoth-mcp`, 13 required market tools and six read-only resources, validated structured results, loopback-only HTTP transport, migration 0004 collection-job linkage and local currency preference, dynamic currency discovery, current and historical conversion, and the Valuation interface. Pinned `rmcp` 3.15.0 and raised the project MSRV to Rust 1.88.0 in the preceding separate commit.
+- Reason: Allow compatible local MCP hosts and the desktop UI to consume the same saved market data and Rust calculations without introducing AI-triggered collection or network fetches.
+- Verification: 38 Rust tests passed, including stdio/HTTP transport integration; 6 frontend tests passed; Rust 1.88 all-target check and Windows release build passed; frontend build passed. Details and limitations are in [Phase 04 completion report](docs/phase-04-completion-report.md).
+- Limits: HTTP remains loopback-only and has no authentication or client permission management. Snapshot history starts with Phase 03; unsupported conversion pairs and missing rates remain unavailable.
+
 ## 2026-12-17 — Phase 03 historical pricing and analytics
 
 - Requirement: Preserve Phase 01/02 records while adding immutable market and currency snapshots, timestamp-correct caching, historical analytics, bounded history queries, and explicit retention.

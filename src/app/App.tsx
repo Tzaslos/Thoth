@@ -26,6 +26,7 @@ import CollectionPage from "../features/collection/CollectionPage";
 import CollectionSettings from "../features/collection/CollectionSettings";
 import AnalyticsPage from "../features/analytics/AnalyticsPage";
 import RetentionSettings from "../features/analytics/RetentionSettings";
+import ValuationPage from "../features/valuation/ValuationPage";
 
 type AppInfo = {
   version: string;
@@ -50,6 +51,7 @@ const navigation = [
   { label: "Overview", icon: LayoutDashboard },
   { label: "Market explorer", icon: Search },
   { label: "Analytics", icon: ChartNoAxesCombined },
+  { label: "Valuation", icon: Gem },
   { label: "Watchlists", icon: Star },
   { label: "Collection", icon: Activity },
 ];
@@ -177,6 +179,8 @@ function AppShell() {
             <SettingsPage appInfo={appInfo} settings={settings} error={error} onSave={saveSetting} />
           ) : activePage === "Analytics" ? (
             <AnalyticsPage selectedLeague={selectedLeague} />
+          ) : activePage === "Valuation" ? (
+            <ValuationPage selectedLeague={selectedLeague} preferredCurrency={settings.find((setting) => setting.key === "preferred_display_currency")?.value ?? ""} onSave={saveSetting} />
           ) : activePage === "Collection" ? (
             <CollectionPage />
           ) : (

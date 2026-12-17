@@ -42,7 +42,9 @@ thoth/
 │       ├── sources/              # source traits and poe.ninja adapter
 │       ├── collection/           # scheduler, jobs and status
 │       ├── analytics/
-│       ├── mcp/                  # protocol-neutral service and transports
+│       ├── conversion/           # dynamic currency discovery and conversion
+│       ├── mcp.rs                # MCP tools, resources and transports
+│       ├── bin/thoth-mcp.rs      # standalone MCP process entrypoint
 │       ├── permissions/
 │       └── diagnostics/
 ├── tests/                         # TypeScript and cross-boundary integration tests
@@ -61,4 +63,4 @@ thoth/
 
 ## Phase 01 files now present
 
-The proposed paths above are now in place for the initial foundation: `src/app/App.tsx`, `src/app/App.test.tsx`, `src/styles.css`, the root Vite/TypeScript/Tailwind configuration, and `src-tauri/` with shared library, Tauri binary, command/config/database/error modules, capability file, and embedded migration. Market, MCP, collection, analytics, watchlist, and permission modules remain deferred.
+The Phase 01 foundation paths remain in place. Later phase modules now include source collection, analytics, MCP, and conversion. Phase 04 adds `src-tauri/src/mcp.rs`, `src-tauri/src/conversion/`, `src-tauri/src/bin/thoth-mcp.rs`, the migration 0004 SQL file, and `src/features/valuation/`. Permissions, watchlists, and remote access remain deferred.

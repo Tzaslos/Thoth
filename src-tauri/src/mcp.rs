@@ -1,0 +1,840 @@
+use std::sync::Arc;
+
+use rmcp::schemars::{self, JsonSchema};
+use rmcp::{
+    handler::server::{router::tool::ToolRouter, wrapper::Parameters},
+    model::{
+        Implementation, ListResourcesResult, PaginatedRequestParams, ReadResourceRequestParams,
+        ReadResourceResponse, ReadResourceResult, Resource, ResourceContents, ServerCapabilities,
+        ServerConfig,
+    },
+    service::RequestContext,
+    tool, tool_handler, tool_router,
+    transport::streamable_http_server::{
+        session::local::LocalSessionManager, StreamableHttpServerConfig, StreamableHttpService,
+    },
+    ErrorData as McpError, Json, ServerHandler,
+};
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use tokio_util::sync::CancellationToken;
+
+use crate::{
+    analytics::AnalyticsService,
+    conversion::{ConversionService, CurrencyOption},
+    db::{CollectionStatus, Database},
+};
+
+#[derive(Debug, Clone, Copy)]
+pub enum McpMode {
+    Stdio,
+    Http { port: u16 },
+}
+
+#[derive(Clone)]
+pub struct McpServer {
+    database: Database,
+    analytics: AnalyticsService,
+    conversion: ConversionService,
+    tool_router: ToolRouter<Self>,
+}
+
+impl McpServer {
+    fn new(database: Database) -> Self {
+        Self {
+            analytics: AnalyticsService::new(database.clone()),
+            conversion: ConversionService::new(database.clone()),
+            database,
+            tool_router: Self::tool_router(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+struct ToolOutput {
+    source_id: String,
+    observation_timestamp: Option<i64>,
+    quality_status: String,
+    data: Value,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+struct LeagueInput {
+    league_id: String,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+struct SearchItemsInput {
+    league_id: String,
+    query: String,
+    category_id: String,
+    #[serde(default)]
+    limit: Option<u32>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+struct ItemInput {
+    item_id: String,
+    league_id: String,
+    category_id: String,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+struct ValuationInput {
+    item_id: String,
+    league_id: String,
+    category_id: String,
+    #[serde(default)]
+    display_currency_id: Option<String>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+struct ConvertPriceInput {
+    item_id: String,
+    league_id: String,
+    category_id: String,
+    target_currency_id: String,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+struct CurrencyInput {
+    league_id: String,
+    currency_id: String,
+    #[serde(default)]
+    category_id: Option<String>,
+    #[serde(default)]
+    from: Option<i64>,
+    #[serde(default)]
+    to: Option<i64>,
+    #[serde(default)]
+    limit: Option<u32>,
+    #[serde(default)]
+    offset: Option<u32>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+struct PriceHistoryInput {
+    item_id: String,
+    league_id: String,
+    #[serde(default)]
+    category_id: Option<String>,
+    #[serde(default)]
+    from: Option<i64>,
+    #[serde(default)]
+    to: Option<i64>,
+    #[serde(default)]
+    limit: Option<u32>,
+    #[serde(default)]
+    offset: Option<u32>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+struct TrendsInput {
+    item_id: String,
+    league_id: String,
+    category_id: String,
+    #[serde(default)]
+    chart_days: Option<u32>,
+    #[serde(default)]
+    average_days: Option<u32>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+struct HistoricalConversionInput {
+    item_id: String,
+    league_id: String,
+    category_id: String,
+    target_currency_id: String,
+    #[serde(default)]
+    from: Option<i64>,
+    #[serde(default)]
+    to: Option<i64>,
+    #[serde(default)]
+    limit: Option<u32>,
+    #[serde(default)]
+    offset: Option<u32>,
+}
+
+#[tool_router]
+impl McpServer {
+    #[tool(description = "Return locally collected leagues and their stable identifiers.")]
+    async fn get_leagues(&self) -> Result<Json<ToolOutput>, McpError> {
+        let data = self.database.leagues(false).await.map_err(database_error)?;
+        Ok(output(data, None, "available"))
+    }
+
+    #[tool(
+        description = "Summarize locally collected market data, categories, source health, and freshness for a league."
+    )]
+    async fn get_market_overview(
+        &self,
+        Parameters(input): Parameters<LeagueInput>,
+    ) -> Result<Json<ToolOutput>, McpError> {
+        validate_identifier(&input.league_id, "leagueId")?;
+        let categories = self
+            .database
+            .market_categories(false)
+            .await
+            .map_err(database_error)?;
+        let health = self
+            .database
+            .source_health()
+            .await
+            .map_err(database_error)?;
+        let (item_count, rate_count) = self
+            .database
+            .market_summary_counts(&input.league_id)
+            .await
+            .map_err(database_error)?;
+        let observed = health
+            .last_successful_collection
+            .as_deref()
+            .and_then(parse_timestamp);
+        let status = freshness_status(observed);
+        let data = json!({
+            "leagueId": input.league_id,
+            "categories": categories,
+            "sourceHealth": { "sourceId": health.source_id, "name": health.name, "enabled": health.enabled, "status": health.health_status },
+            "lastSuccessfulCollection": health.last_successful_collection,
+            "collectedItemCount": item_count,
+            "availableCurrencyRateCount": rate_count,
+            "dataFreshness": status,
+        });
+        Ok(output(data, observed, status))
+    }
+
+    #[tool(
+        description = "Search locally collected items by partial name within a league and category."
+    )]
+    async fn search_market_items(
+        &self,
+        Parameters(input): Parameters<SearchItemsInput>,
+    ) -> Result<Json<ToolOutput>, McpError> {
+        validate_identifier(&input.league_id, "leagueId")?;
+        validate_identifier(&input.category_id, "categoryId")?;
+        if input.query.trim().is_empty() || input.query.len() > 200 {
+            return Err(invalid("query must contain 1 to 200 characters"));
+        }
+        let items = self
+            .conversion
+            .search_items(
+                &input.league_id,
+                &input.category_id,
+                &input.query,
+                input.limit.unwrap_or(50).clamp(1, 250),
+            )
+            .await
+            .map_err(database_error)?;
+        let observed = items
+            .iter()
+            .filter_map(|item| parse_timestamp(&item.observed_at))
+            .max();
+        Ok(output(items, observed, freshness_status(observed)))
+    }
+
+    #[tool(
+        description = "Return an item's original collected valuation, reference currency, listings, source, and timestamp."
+    )]
+    async fn get_item_price(
+        &self,
+        Parameters(input): Parameters<ItemInput>,
+    ) -> Result<Json<ToolOutput>, McpError> {
+        let item = self
+            .current_valuation(&input.item_id, &input.league_id, &input.category_id, None)
+            .await?;
+        let observed = Some(item.item_observed_at);
+        Ok(output(item, observed, freshness_status(observed)))
+    }
+
+    #[tool(
+        description = "Return an item's original valuation and, when requested, its converted valuation in a collected game currency."
+    )]
+    async fn get_item_valuation(
+        &self,
+        Parameters(input): Parameters<ValuationInput>,
+    ) -> Result<Json<ToolOutput>, McpError> {
+        let item = self
+            .current_valuation(
+                &input.item_id,
+                &input.league_id,
+                &input.category_id,
+                input.display_currency_id.as_deref(),
+            )
+            .await?;
+        let observed = Some(item.item_observed_at);
+        let status = item
+            .conversion
+            .as_ref()
+            .map(|value| value.quality_status.as_str().to_owned())
+            .unwrap_or_else(|| "originalOnly".into());
+        Ok(output(item, observed, status))
+    }
+
+    #[tool(
+        description = "Convert a current locally collected item valuation to a collected league currency; unavailable rates never produce a converted amount."
+    )]
+    async fn convert_item_price(
+        &self,
+        Parameters(input): Parameters<ConvertPriceInput>,
+    ) -> Result<Json<ToolOutput>, McpError> {
+        validate_identifier(&input.target_currency_id, "targetCurrencyId")?;
+        let item = self
+            .current_valuation(
+                &input.item_id,
+                &input.league_id,
+                &input.category_id,
+                Some(&input.target_currency_id),
+            )
+            .await?;
+        let observed = Some(item.item_observed_at);
+        let status = item
+            .conversion
+            .as_ref()
+            .map(|value| value.quality_status.as_str().to_owned())
+            .unwrap_or_else(|| "unavailable".into());
+        Ok(output(item, observed, status))
+    }
+
+    #[tool(
+        description = "List collected exchange rates and currency valuations for a league, including source timestamps and validity."
+    )]
+    async fn get_currency_rates(
+        &self,
+        Parameters(input): Parameters<LeagueInput>,
+    ) -> Result<Json<ToolOutput>, McpError> {
+        validate_identifier(&input.league_id, "leagueId")?;
+        let rates = self
+            .database
+            .current_currency_rate_records(&input.league_id)
+            .await
+            .map_err(database_error)?;
+        let observed = rates.iter().map(|row| row.observed_at).max();
+        let status = freshness_status(observed);
+        Ok(output(rates, observed, status))
+    }
+
+    #[tool(
+        description = "Return historical collected item valuations with optional time bounds and pagination."
+    )]
+    async fn get_price_history(
+        &self,
+        Parameters(input): Parameters<PriceHistoryInput>,
+    ) -> Result<Json<ToolOutput>, McpError> {
+        validate_identifier(&input.item_id, "itemId")?;
+        validate_identifier(&input.league_id, "leagueId")?;
+        validate_range(input.from, input.to)?;
+        let rows = self
+            .database
+            .price_history_records(
+                &input.item_id,
+                &input.league_id,
+                input.category_id.as_deref(),
+                input.from,
+                input.to,
+                input.limit.unwrap_or(500).clamp(1, 1000),
+                input.offset.unwrap_or(0),
+            )
+            .await
+            .map_err(database_error)?;
+        let observed = rows.iter().map(|row| row.source_observed_at).max();
+        Ok(output(
+            rows,
+            observed,
+            if observed.is_some() {
+                "available"
+            } else {
+                "unavailableSourceData"
+            },
+        ))
+    }
+
+    #[tool(
+        description = "Return historical collected exchange rates for a selected currency with optional time bounds and pagination."
+    )]
+    async fn get_currency_history(
+        &self,
+        Parameters(input): Parameters<CurrencyInput>,
+    ) -> Result<Json<ToolOutput>, McpError> {
+        validate_identifier(&input.currency_id, "currencyId")?;
+        validate_identifier(&input.league_id, "leagueId")?;
+        validate_range(input.from, input.to)?;
+        let rows = self
+            .database
+            .currency_history_records(
+                &input.currency_id,
+                &input.league_id,
+                input.category_id.as_deref(),
+                input.from,
+                input.to,
+                input.limit.unwrap_or(500).clamp(1, 1000),
+                input.offset.unwrap_or(0),
+            )
+            .await
+            .map_err(database_error)?;
+        let observed = rows.iter().map(|row| row.source_observed_at).max();
+        Ok(output(
+            rows,
+            observed,
+            if observed.is_some() {
+                "available"
+            } else {
+                "unavailableSourceData"
+            },
+        ))
+    }
+
+    #[tool(
+        description = "Return calculated market movements, rolling averages, and price history using THOTH's Rust analytics engine."
+    )]
+    async fn get_market_trends(
+        &self,
+        Parameters(input): Parameters<TrendsInput>,
+    ) -> Result<Json<ToolOutput>, McpError> {
+        validate_identifier(&input.item_id, "itemId")?;
+        validate_identifier(&input.league_id, "leagueId")?;
+        validate_identifier(&input.category_id, "categoryId")?;
+        let data = self
+            .analytics
+            .item_analytics(
+                &input.item_id,
+                &input.league_id,
+                &input.category_id,
+                input.chart_days.unwrap_or(30),
+                input.average_days.unwrap_or(7),
+            )
+            .await
+            .map_err(database_error)?;
+        let observed = data.data_quality.latest_observation_at;
+        Ok(output(data, observed, "calculated"))
+    }
+
+    #[tool(
+        description = "Return the existing Rust volatility calculation and data observation quality for an item."
+    )]
+    async fn get_item_volatility(
+        &self,
+        Parameters(input): Parameters<TrendsInput>,
+    ) -> Result<Json<ToolOutput>, McpError> {
+        validate_identifier(&input.item_id, "itemId")?;
+        validate_identifier(&input.league_id, "leagueId")?;
+        validate_identifier(&input.category_id, "categoryId")?;
+        let data = self
+            .analytics
+            .item_analytics(
+                &input.item_id,
+                &input.league_id,
+                &input.category_id,
+                input.chart_days.unwrap_or(30),
+                input.average_days.unwrap_or(7),
+            )
+            .await
+            .map_err(database_error)?;
+        let observed = data.data_quality.latest_observation_at;
+        Ok(output(
+            json!({"itemId": data.item_id, "volatility": data.volatility, "dataQuality": data.data_quality}),
+            observed,
+            "calculated",
+        ))
+    }
+
+    #[tool(
+        description = "Return dynamically discovered currencies and their collected exchange rates for the league."
+    )]
+    async fn discover_currencies(
+        &self,
+        Parameters(input): Parameters<LeagueInput>,
+    ) -> Result<Json<ToolOutput>, McpError> {
+        validate_identifier(&input.league_id, "leagueId")?;
+        let currencies: Vec<CurrencyOption> = self
+            .conversion
+            .discover_currencies(&input.league_id)
+            .await
+            .map_err(database_error)?;
+        let observed = currencies.iter().map(|currency| currency.observed_at).max();
+        Ok(output(currencies, observed, freshness_status(observed)))
+    }
+
+    #[tool(
+        description = "Convert historical item valuations using exchange snapshots from the same collection job or the nearest preceding compatible observation within 24 hours."
+    )]
+    async fn convert_historical_item_price(
+        &self,
+        Parameters(input): Parameters<HistoricalConversionInput>,
+    ) -> Result<Json<ToolOutput>, McpError> {
+        validate_identifier(&input.item_id, "itemId")?;
+        validate_identifier(&input.league_id, "leagueId")?;
+        validate_identifier(&input.category_id, "categoryId")?;
+        validate_identifier(&input.target_currency_id, "targetCurrencyId")?;
+        validate_range(input.from, input.to)?;
+        let rows = self
+            .conversion
+            .historical_valuations(
+                &input.item_id,
+                &input.league_id,
+                &input.category_id,
+                &input.target_currency_id,
+                input.from,
+                input.to,
+                input.limit.unwrap_or(250).clamp(1, 1000),
+                input.offset.unwrap_or(0),
+            )
+            .await
+            .map_err(database_error)?;
+        let observed = rows.iter().map(|row| row.item_observed_at).max();
+        Ok(output(
+            rows,
+            observed,
+            if observed.is_some() {
+                "historical"
+            } else {
+                "unavailableSourceData"
+            },
+        ))
+    }
+
+    #[tool(
+        description = "Return the available local data source, supported market categories, health, and freshness."
+    )]
+    async fn get_data_sources(&self) -> Result<Json<ToolOutput>, McpError> {
+        let health = self
+            .database
+            .source_health()
+            .await
+            .map_err(database_error)?;
+        let categories = self
+            .database
+            .market_categories(false)
+            .await
+            .map_err(database_error)?;
+        let observed = health
+            .last_successful_collection
+            .as_deref()
+            .and_then(parse_timestamp);
+        Ok(output(
+            json!({"sourceId": health.source_id, "name": health.name, "enabled": health.enabled, "healthStatus": health.health_status, "lastSuccessfulCollection": health.last_successful_collection, "categories": categories}),
+            observed,
+            freshness_status(observed),
+        ))
+    }
+
+    #[tool(
+        description = "Return recent local collection job status and safe event summaries without internal diagnostics or filesystem details."
+    )]
+    async fn get_collection_status(&self) -> Result<Json<ToolOutput>, McpError> {
+        let status = self
+            .database
+            .collection_status()
+            .await
+            .map_err(database_error)?;
+        let observed = status
+            .source
+            .last_successful_collection
+            .as_deref()
+            .and_then(parse_timestamp);
+        Ok(output(
+            safe_collection_status(status),
+            observed,
+            freshness_status(observed),
+        ))
+    }
+
+    async fn current_valuation(
+        &self,
+        item_id: &str,
+        league_id: &str,
+        category_id: &str,
+        target: Option<&str>,
+    ) -> Result<crate::conversion::ItemValuation, McpError> {
+        validate_identifier(item_id, "itemId")?;
+        validate_identifier(league_id, "leagueId")?;
+        validate_identifier(category_id, "categoryId")?;
+        if let Some(target) = target {
+            validate_identifier(target, "displayCurrencyId")?;
+        }
+        self.conversion
+            .current_valuation(item_id, league_id, category_id, target)
+            .await
+            .map_err(database_error)?
+            .ok_or_else(|| invalid("the item was not found in local market data"))
+    }
+}
+
+#[tool_handler(router = self.tool_router)]
+impl ServerHandler for McpServer {
+    fn get_info(&self) -> ServerConfig {
+        ServerConfig::new(
+            ServerCapabilities::builder()
+                .enable_tools()
+                .enable_resources()
+                .build(),
+        )
+        .with_server_info(Implementation::new("thoth-mcp", env!("CARGO_PKG_VERSION")))
+        .with_instructions("Read-only access to locally collected THOTH Path of Exile 2 market data. All currency conversions use collected exchange observations.")
+    }
+
+    async fn list_resources(
+        &self,
+        _request: Option<PaginatedRequestParams>,
+        _context: RequestContext<rmcp::RoleServer>,
+    ) -> Result<ListResourcesResult, McpError> {
+        let resources = [
+            ("thoth://leagues", "leagues", "Locally known leagues"),
+            (
+                "thoth://market/overview",
+                "market-overview",
+                "Market collection overview",
+            ),
+            (
+                "thoth://market/categories",
+                "market-categories",
+                "Supported market categories",
+            ),
+            ("thoth://sources", "sources", "Local source health"),
+            (
+                "thoth://collection/status",
+                "collection-status",
+                "Recent collection status",
+            ),
+            (
+                "thoth://configuration/summary",
+                "configuration-summary",
+                "Safe configuration summary without paths or secrets",
+            ),
+        ]
+        .into_iter()
+        .map(|(uri, name, description)| {
+            Resource::new(uri, name)
+                .with_description(description)
+                .with_mime_type("application/json")
+        })
+        .collect();
+        Ok(ListResourcesResult::with_all_items(resources))
+    }
+
+    async fn read_resource(
+        &self,
+        request: ReadResourceRequestParams,
+        _context: RequestContext<rmcp::RoleServer>,
+    ) -> Result<ReadResourceResponse, McpError> {
+        let data = match request.uri.as_str() {
+            "thoth://leagues" => serde_json::to_value(self.database.leagues(false).await.map_err(database_error)?),
+            "thoth://market/categories" => serde_json::to_value(self.database.market_categories(false).await.map_err(database_error)?),
+            "thoth://sources" => {
+                let health = self.database.source_health().await.map_err(database_error)?;
+                let categories = self.database.market_categories(false).await.map_err(database_error)?;
+                Ok(json!({"sourceId": health.source_id, "name": health.name, "enabled": health.enabled, "healthStatus": health.health_status, "lastSuccessfulCollection": health.last_successful_collection, "categories": categories, "observedAt": now_seconds()}))
+            }
+            "thoth://collection/status" => serde_json::to_value(safe_collection_status(self.database.collection_status().await.map_err(database_error)?)),
+            "thoth://market/overview" => {
+                let leagues = self.database.leagues(true).await.map_err(database_error)?;
+                let mut summaries = Vec::new();
+                for league in leagues {
+                    let (items, rates) = self.database.market_summary_counts(&league.id).await.map_err(database_error)?;
+                    let health = self.database.source_health().await.map_err(database_error)?;
+                    summaries.push(json!({"league": league, "collectedItemCount": items, "availableCurrencyRateCount": rates, "lastSuccessfulCollection": health.last_successful_collection}));
+                }
+                Ok(json!({"sourceId": "poe_ninja", "observedAt": now_seconds(), "leagues": summaries}))
+            }
+            "thoth://configuration/summary" => {
+                let categories = self.database.market_categories(false).await.map_err(database_error)?;
+                Ok(json!({"application": "THOTH", "version": env!("CARGO_PKG_VERSION"), "database": "local SQLite", "mcpMode": "read-only", "supportedCategoryCount": categories.len(), "observedAt": now_seconds()}))
+            }
+            _ => return Err(McpError::resource_not_found(request.uri, None)),
+        }.map_err(|_| McpError::internal_error("Unable to serialize local resource data", None))?;
+        let health = self
+            .database
+            .source_health()
+            .await
+            .map_err(database_error)?;
+        let source_observed = health
+            .last_successful_collection
+            .as_deref()
+            .and_then(parse_timestamp);
+        let observed = data
+            .get("observedAt")
+            .and_then(Value::as_i64)
+            .or(source_observed);
+        let resource = json!({
+            "sourceId": health.source_id,
+            "observationTimestamp": observed,
+            "qualityStatus": freshness_status(observed),
+            "data": data,
+        });
+        let contents = serde_json::to_string(&resource).map_err(|_| {
+            McpError::internal_error("Unable to serialize local resource data", None)
+        })?;
+        Ok(ReadResourceResult::new(vec![ResourceContents::text(contents, request.uri)]).into())
+    }
+}
+
+pub async fn serve(database: Database, mode: McpMode) -> Result<(), Box<dyn std::error::Error>> {
+    match mode {
+        McpMode::Stdio => serve_stdio(database).await,
+        McpMode::Http { port } => serve_http(database, port).await,
+    }
+}
+
+async fn serve_stdio(database: Database) -> Result<(), Box<dyn std::error::Error>> {
+    use rmcp::service::ServiceExt;
+    let running = McpServer::new(database)
+        .serve(rmcp::transport::stdio())
+        .await?;
+    let cancellation = running.cancellation_token();
+    let task = tokio::spawn(running.waiting());
+    tokio::select! {
+        result = task => { result??; }
+        signal = tokio::signal::ctrl_c() => {
+            signal?;
+            cancellation.cancel();
+        }
+    }
+    Ok(())
+}
+
+async fn serve_http(database: Database, port: u16) -> Result<(), Box<dyn std::error::Error>> {
+    let cancellation = CancellationToken::new();
+    let config = StreamableHttpServerConfig::default()
+        .with_json_response(true)
+        .with_legacy_session_mode(false)
+        .with_sse_keep_alive(None)
+        .with_allowed_origins([
+            "http://127.0.0.1:*",
+            "http://localhost:*",
+            "tauri://localhost",
+            "http://tauri.localhost",
+        ])
+        .enforce_origin_validation()
+        .with_cancellation_token(cancellation.clone());
+    let service: StreamableHttpService<McpServer, LocalSessionManager> = StreamableHttpService::new(
+        move || Ok(McpServer::new(database.clone())),
+        Arc::new(LocalSessionManager::default()),
+        config,
+    );
+    let router = axum::Router::new().route_service("/mcp", service);
+    let listener = tokio::net::TcpListener::bind(("127.0.0.1", port)).await?;
+    let address = listener.local_addr()?;
+    tracing::info!(address = %address, path = "/mcp", "THOTH MCP Streamable HTTP listening on loopback");
+    axum::serve(listener, router)
+        .with_graceful_shutdown(async move {
+            let _ = tokio::signal::ctrl_c().await;
+            cancellation.cancel();
+        })
+        .await?;
+    Ok(())
+}
+
+fn output(
+    data: impl Serialize,
+    observed_at: Option<i64>,
+    quality_status: impl Into<String>,
+) -> Json<ToolOutput> {
+    let data = serde_json::to_value(data).unwrap_or(Value::Null);
+    Json(ToolOutput {
+        source_id: "poe_ninja".into(),
+        observation_timestamp: observed_at,
+        quality_status: quality_status.into(),
+        data,
+    })
+}
+
+fn database_error(error: crate::error::AppError) -> McpError {
+    tracing::error!(error = %error, "MCP data request failed");
+    McpError::internal_error("Local THOTH data request failed", None)
+}
+
+fn invalid(message: &str) -> McpError {
+    McpError::invalid_params(message.to_owned(), None)
+}
+
+fn validate_identifier(value: &str, label: &str) -> Result<(), McpError> {
+    if value.trim().is_empty() || value.len() > 200 || value.contains('\0') {
+        return Err(invalid(&format!(
+            "{label} must contain 1 to 200 valid characters"
+        )));
+    }
+    Ok(())
+}
+
+fn validate_range(from: Option<i64>, to: Option<i64>) -> Result<(), McpError> {
+    if from.is_some_and(|value| value < 0) || to.is_some_and(|value| value < 0) {
+        return Err(invalid("time bounds must be non-negative Unix timestamps"));
+    }
+    if from.zip(to).is_some_and(|(start, end)| start > end) {
+        return Err(invalid("from must be less than or equal to to"));
+    }
+    Ok(())
+}
+
+fn parse_timestamp(value: &str) -> Option<i64> {
+    value.parse::<i64>().ok().or_else(|| {
+        let parsed =
+            time::OffsetDateTime::parse(value, &time::format_description::well_known::Rfc3339)
+                .ok()?;
+        Some(parsed.unix_timestamp())
+    })
+}
+
+fn freshness_status(observed_at: Option<i64>) -> &'static str {
+    match observed_at {
+        None => "unavailableSourceData",
+        Some(value) if now_seconds().saturating_sub(value) > 24 * 60 * 60 => "stale",
+        Some(_) => "available",
+    }
+}
+
+fn safe_collection_status(status: CollectionStatus) -> Value {
+    let safe_jobs = status
+        .jobs
+        .into_iter()
+        .map(|job| {
+            json!({
+                "jobId": job.job_id,
+                "sourceId": job.source_id,
+                "leagueId": job.league_id,
+                "startedAt": job.started_at,
+                "completedAt": job.completed_at,
+                "status": job.status,
+                "recordsRetrieved": job.records_retrieved,
+                "recordsStored": job.records_stored,
+                "hasFailure": job.failure_information.is_some(),
+            })
+        })
+        .collect::<Vec<_>>();
+    let safe_logs = status
+        .recent_logs
+        .into_iter()
+        .map(|log| {
+            json!({
+                "logId": log.log_id,
+                "loggedAt": log.logged_at,
+                "jobId": log.job_id,
+                "leagueId": log.league_id,
+                "categoryId": log.category_id,
+                "eventType": log.event_type,
+                "status": log.status,
+            })
+        })
+        .collect::<Vec<_>>();
+    json!({
+        "source": {"sourceId": status.source.source_id, "name": status.source.name, "enabled": status.source.enabled, "healthStatus": status.source.health_status, "lastSuccessfulCollection": status.source.last_successful_collection, "lastAttemptedCollection": status.source.last_attempted_collection},
+        "jobs": safe_jobs,
+        "recentLogs": safe_logs,
+    })
+}
+
+fn now_seconds() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs() as i64
+}

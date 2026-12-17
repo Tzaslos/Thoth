@@ -28,6 +28,8 @@ Implement documented poe.ninja PoE2 adapter, dynamic league/category discovery, 
 
 Implement MCP service independently of the UI with stdio and Streamable HTTP, schemas for all 12 initial tools, read-only resources, stable structured results, source/timestamp metadata, validation, and predictable errors. Pin SDK/protocol compatibility and verify desktop-independent stdio lifecycle and HTTP transport behavior.
 
+**Implementation record:** Delivered on `feature/phase-04-mcp-conversion`; the MSRV was raised to 1.88.0 in a separate commit before MCP dependencies were introduced. The standalone `thoth-mcp` provides stdio and loopback Streamable HTTP, the specified read-only tools/resources, and shares the Rust conversion and analytics services with the Valuation UI. Watchlists, remote access, client permissions, and refresh-triggering tools remain deferred. See `docs/phase-04-completion-report.md`.
+
 ## Phase 05 — Permissions, security, audit
 
 Implement disabled/ask/approved-source modes, client registration and permission checks, origin validation, authentication for non-loopback listeners, allowlists and DNS/resolved-address protection, limits, credential isolation, and audit logging. Make remote access opt-in. Verify denied/approved paths and ensure clients cannot alter their own permissions.

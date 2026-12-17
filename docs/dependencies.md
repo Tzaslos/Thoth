@@ -39,3 +39,9 @@ The database defaults to the Tauri per-user app-data folder and can be overridde
 ## Phase 02 resolved choices
 
 The source adapter uses `reqwest` 0.12 with Rustls and Tokio. `async-trait` defines the mockable market source/transport boundaries; `futures-util` bounds category concurrency; `httpdate` parses Expires and Retry-After headers; `tokio-util` supplies cancellation tokens. No browser scraping, API credentials, or JS HTTP dependency is used. SQLite stores cache response bodies alongside validators so HTTP 304 can reuse a previously validated response.
+
+## Phase 04 resolved choices
+
+The minimum supported Rust version is **1.88.0**. This is a project MSRV; contributors may use a newer stable toolchain. The Phase 04 compatibility gate resolved dependencies with Cargo's incompatible-Rust fallback and verified the locked graph, tests, and Windows release binaries under Rust 1.88.0.
+
+The MCP SDK is pinned to `rmcp = "=3.15.0"`, with default features disabled and only `macros`, `schemars`, `server`, `transport-io`, and `transport-streamable-http-server` enabled. The crate reports Rust 1.88 compatibility. `axum` hosts the SDK's Streamable HTTP service on loopback; `time` and `httpdate` cover timestamp/header handling already used by the application. No client, OAuth, prompt, or skills features are selected. `Cargo.lock` records the compatible resolution.

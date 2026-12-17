@@ -8,6 +8,7 @@ use crate::{
         RetentionPreview, RetentionResult,
     },
     app::AppState,
+    conversion::{ConversionService, CurrencyOption, HistoricalValuation, ItemValuation},
     db::{CollectionStatus, DataSourceHealth},
     error::{AppError, CommandError},
     sources::{League, MarketCategory},
@@ -380,6 +381,77 @@ pub async fn get_currency_history(
             from,
             to,
             limit.unwrap_or(500),
+            offset.unwrap_or(0),
+        )
+        .await
+        .map_err(command_error)
+}
+
+#[tauri::command(rename_all = "camelCase")]
+pub async fn search_valuation_items(
+    league_id: String,
+    category_id: String,
+    query: String,
+    limit: Option<u32>,
+    state: State<'_, AppState>,
+) -> Result<Vec<AnalyticsItemCandidate>, CommandError> {
+    ConversionService::new(state.database.clone())
+        .search_items(&league_id, &category_id, &query, limit.unwrap_or(50))
+        .await
+        .map_err(command_error)
+}
+
+#[tauri::command(rename_all = "camelCase")]
+pub async fn get_supported_currencies(
+    league_id: String,
+    state: State<'_, AppState>,
+) -> Result<Vec<CurrencyOption>, CommandError> {
+    ConversionService::new(state.database.clone())
+        .discover_currencies(&league_id)
+        .await
+        .map_err(command_error)
+}
+
+#[tauri::command(rename_all = "camelCase")]
+pub async fn get_item_valuation(
+    item_id: String,
+    league_id: String,
+    category_id: String,
+    target_currency_id: Option<String>,
+    state: State<'_, AppState>,
+) -> Result<Option<ItemValuation>, CommandError> {
+    ConversionService::new(state.database.clone())
+        .current_valuation(
+            &item_id,
+            &league_id,
+            &category_id,
+            target_currency_id.as_deref(),
+        )
+        .await
+        .map_err(command_error)
+}
+
+#[tauri::command(rename_all = "camelCase")]
+pub async fn get_historical_valuations(
+    item_id: String,
+    league_id: String,
+    category_id: String,
+    target_currency_id: String,
+    from: Option<i64>,
+    to: Option<i64>,
+    limit: Option<u32>,
+    offset: Option<u32>,
+    state: State<'_, AppState>,
+) -> Result<Vec<HistoricalValuation>, CommandError> {
+    ConversionService::new(state.database.clone())
+        .historical_valuations(
+            &item_id,
+            &league_id,
+            &category_id,
+            &target_currency_id,
+            from,
+            to,
+            limit.unwrap_or(100),
             offset.unwrap_or(0),
         )
         .await

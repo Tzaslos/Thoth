@@ -28,7 +28,8 @@ describe("AssistantExperience",()=>{
     render(<AssistantExperience full visible onExpand={vi.fn()} onClose={vi.fn()}/>);
     expect(await screen.findByRole("option",{name:"chat-tool"})).toBeTruthy();
     const modelSelect = screen.getByRole("combobox",{name:"Assistant model"}) as HTMLSelectElement;
-    expect(Array.from(modelSelect.options).map((option)=>option.value)).toEqual(["chat-tool"]);
+    expect(Array.from(modelSelect.options).map((option)=>option.value)).toEqual(["chat-tool","tool-only","chat-transcription-only","transcription","realtime-only"]);
+    expect(Array.from(modelSelect.options).filter((option)=>option.disabled).map((option)=>option.value)).toEqual(["tool-only","chat-transcription-only","transcription","realtime-only"]);
     expect(getUserMedia).not.toHaveBeenCalled();
     expect(screen.getByRole("textbox",{name:"Assistant message"})).toBeTruthy();
   });

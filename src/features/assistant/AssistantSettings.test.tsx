@@ -58,10 +58,11 @@ describe("AssistantSettings model selection", () => {
     const chat = await screen.findByRole("combobox", { name: "Reasoning model" }) as HTMLSelectElement;
     const transcription = screen.getByRole("combobox", { name: "Speech recognition model" }) as HTMLSelectElement;
     const tts = screen.getByRole("combobox", { name: "Speech generation model" }) as HTMLSelectElement;
-    const optionValues = (select: HTMLSelectElement) => Array.from(select.options).map((option) => option.value);
+    const optionValues = (select: HTMLSelectElement) => Array.from(select.options).filter((option) => !option.disabled).map((option) => option.value);
     expect(optionValues(chat)).toEqual(["", "chat-tool"]);
     expect(optionValues(transcription)).toEqual(["", "transcription"]);
     expect(optionValues(tts)).toEqual(["", "tts"]);
+    expect(Array.from(chat.options).find((option) => option.value === "tool-only")?.disabled).toBe(true);
     expect(screen.getByRole("button", { name: "Test tool calling" }).hasAttribute("disabled")).toBe(false);
   });
 
@@ -97,9 +98,9 @@ describe("AssistantSettings model selection", () => {
     });
     render(<AssistantSettings />);
     const select = await screen.findByRole("combobox", { name: "Reasoning model" }) as HTMLSelectElement;
-    expect(Array.from(select.options).map((option) => option.text)).toContain("Saved choice (unsupported)");
+    expect(Array.from(select.options).some((option) => option.text.includes("Qwen3-Coder-30B-A3B-Instruct-GGUF") && option.disabled)).toBe(true);
     expect(select.className).toContain("w-full");
-    expect(screen.getByText("The saved model does not advertise this capability. Choose an eligible model when available.")).toBeTruthy();
+    expect(screen.getByText("The saved model is downloaded but does not advertise this capability.")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Test tool calling" }).hasAttribute("disabled")).toBe(true);
     expect(screen.getByText("This test needs a model labeled both chat and tool-calling.")).toBeTruthy();
   });

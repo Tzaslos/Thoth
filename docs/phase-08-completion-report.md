@@ -120,7 +120,7 @@ Transcription tests now reject HTTP-success responses with missing or whitespace
 | Check | Result |
 |---|---|
 | `npm test` | Passed: 8 files, 18 tests (including the saved-model settings layout case). |
-| `npm run build` | Passed; Vite reports an 843.11 kB minified JavaScript chunk advisory (500 kB threshold). |
+| `npm run build` | Passed; Vite reports an 843.69 kB minified JavaScript chunk advisory (500 kB threshold). |
 | `cargo +1.88.0 test --all-targets --offline -- --test-threads=1` | Passed: 74 library tests and 2 MCP transport integration tests. |
 | `cargo +1.88.0 check --all-targets --offline` | Passed. |
 | `cargo fmt --all -- --check` | Passed with the installed stable formatter. Rust 1.88.0 remains unchanged; its rustfmt component is not installed. |
@@ -128,4 +128,4 @@ Transcription tests now reject HTTP-success responses with missing or whitespace
 | Rust MCP dependency | `rmcp` remains 3.15.0. |
 | `git diff --check` | Passed. |
 
-The settings selector stays within its card when an older saved model no longer advertises the selected task. The saved preference remains visible with a compact unsupported label, and the disabled tool-call test explains that both `chat` and `tool-calling` labels are required.
+All downloaded models are visible in the Assistant model pickers. Task-compatible models remain selectable; models whose labels do not qualify for that task are listed as disabled choices with the missing label explained. This keeps Qwen discoverable without presenting its current `tool-calling` label as a substitute for `chat`. The tool test explains that both `chat` and `tool-calling` labels are required. The settings selector stays within its card, and frontend verification passed 18 tests after this adjustment.

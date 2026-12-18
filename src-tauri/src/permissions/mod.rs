@@ -474,6 +474,36 @@ impl PermissionService {
         identity: &ClientIdentity,
         permission: &str,
     ) -> Result<bool, AppError> {
+        let system_assistant =
+            identity.client_id == "thoth-desktop-assistant" && identity.transport == "desktop";
+        if system_assistant {
+            let identity_enabled: Option<bool> = sqlx::query_scalar(
+                "SELECT enabled FROM assistant_client_identity WHERE identity_id=? AND identity_type='desktop'",
+            )
+            .bind(&identity.client_id)
+            .fetch_optional(&self.database.pool)
+            .await?;
+            let allowed = if identity_enabled == Some(true) {
+                sqlx::query_scalar::<_, bool>(
+                    "SELECT allowed FROM assistant_permissions WHERE identity_id=? AND permission=?",
+                )
+                .bind(&identity.client_id)
+                .bind(permission)
+                .fetch_optional(&self.database.pool)
+                .await?
+                .unwrap_or(false)
+            } else {
+                false
+            };
+            sqlx::query("INSERT INTO network_audit(assistant_identity_id,transport,operation,decision,failure_classification) VALUES(?,'desktop',?,?,?)")
+                .bind(&identity.client_id)
+                .bind(permission)
+                .bind(if allowed { "allowed" } else { "denied" })
+                .bind(if identity_enabled == Some(true) { None::<&str> } else { Some("assistant_identity_disabled") })
+                .execute(&self.database.pool)
+                .await?;
+            return Ok(allowed);
+        }
         let enabled: Option<bool> = sqlx::query_scalar(
             "SELECT enabled FROM mcp_clients WHERE client_id=? AND client_type=?",
         )
@@ -754,6 +784,65 @@ mod tests {
             .await
             .unwrap();
         assert!(!service.authorize(&identity, "market.read").await.unwrap());
+        drop(service);
+        drop(database);
+        cleanup_database(&path);
+    }
+
+    #[tokio::test]
+    async fn system_assistant_has_only_fixed_read_permissions_and_cannot_impersonate() {
+        let path = temporary_database_path();
+        let database = Database::connect(&path).await.unwrap();
+        let service = PermissionService::new(database.clone());
+        let desktop = ClientIdentity {
+            client_id: "thoth-desktop-assistant".into(),
+            transport: "desktop".into(),
+        };
+        assert!(service.authorize(&desktop, "market.read").await.unwrap());
+        assert!(service
+            .authorize(&desktop, "market.history.read")
+            .await
+            .unwrap());
+        assert!(!service.authorize(&desktop, "market.refresh").await.unwrap());
+        assert!(!service
+            .authorize(
+                &ClientIdentity {
+                    client_id: "thoth-desktop-assistant".into(),
+                    transport: "http".into()
+                },
+                "market.read"
+            )
+            .await
+            .unwrap());
+        assert!(!service
+            .authorize(
+                &ClientIdentity {
+                    client_id: "other-client".into(),
+                    transport: "desktop".into()
+                },
+                "market.read"
+            )
+            .await
+            .unwrap());
+        assert!(service
+            .set_permission("thoth-desktop-assistant", "market.refresh", true)
+            .await
+            .is_err());
+        let permissions: Vec<String> =
+            sqlx::query_scalar("SELECT permission FROM assistant_permissions ORDER BY permission")
+                .fetch_all(&database.pool)
+                .await
+                .unwrap();
+        assert_eq!(
+            permissions,
+            vec![
+                "collection.status.read",
+                "market.analytics.read",
+                "market.history.read",
+                "market.read",
+                "sources.read"
+            ]
+        );
         drop(service);
         drop(database);
         cleanup_database(&path);

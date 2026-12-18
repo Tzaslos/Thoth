@@ -8,6 +8,10 @@ use crate::{
         RetentionPreview, RetentionResult,
     },
     app::AppState,
+    assistant::{
+        AssistantMessage, AssistantModel, AssistantModelCapability, AssistantModelDetails,
+        AssistantSetting, AssistantTaskCapability, AssistantTtsTestResponse, Conversation,
+    },
     conversion::{ConversionService, CurrencyOption, HistoricalValuation, ItemValuation},
     dashboard::{
         DashboardActivity, DashboardCurrency, DashboardMovers, DashboardService, DashboardSummary,
@@ -401,6 +405,11 @@ pub async fn update_setting(
             "key must use lowercase letters, digits, and underscores (1–80 characters)".into(),
         )));
     }
+    if key.starts_with("assistant_") {
+        return Err(command_error(AppError::InvalidSetting(
+            "use the Assistant settings interface to validate assistant preferences".into(),
+        )));
+    }
     if value.len() > 4096 || value.contains('\0') {
         return Err(CommandError::from(crate::error::AppError::InvalidSetting(
             "value must be at most 4096 bytes and contain no null character".into(),
@@ -503,6 +512,292 @@ pub async fn update_setting(
         .set_setting(&key, &value)
         .await
         .map_err(command_error)
+}
+
+#[tauri::command]
+pub async fn assistant_get_settings(
+    state: State<'_, AppState>,
+) -> Result<Vec<AssistantSetting>, CommandError> {
+    state.assistant.settings().await.map_err(command_error)
+}
+
+#[tauri::command(rename_all = "camelCase")]
+pub async fn assistant_update_setting(
+    key: String,
+    value: String,
+    state: State<'_, AppState>,
+) -> Result<(), CommandError> {
+    state
+        .assistant
+        .update_setting(&key, &value)
+        .await
+        .map_err(command_error)
+}
+
+#[tauri::command(rename_all = "camelCase")]
+pub fn assistant_store_secret(
+    account: String,
+    secret: String,
+    state: State<'_, AppState>,
+) -> Result<(), CommandError> {
+    state
+        .assistant
+        .store_secret(&account, &secret)
+        .map_err(command_error)
+}
+
+#[tauri::command(rename_all = "camelCase")]
+pub fn assistant_remove_secret(
+    account: String,
+    state: State<'_, AppState>,
+) -> Result<(), CommandError> {
+    state
+        .assistant
+        .remove_secret(&account)
+        .map_err(command_error)
+}
+
+#[tauri::command]
+pub async fn assistant_get_models(
+    state: State<'_, AppState>,
+) -> Result<Vec<AssistantModel>, CommandError> {
+    state.assistant.models().await.map_err(command_error)
+}
+
+#[tauri::command(rename_all = "camelCase")]
+pub async fn assistant_get_model_details(
+    model_id: String,
+    state: State<'_, AppState>,
+) -> Result<AssistantModelDetails, CommandError> {
+    state
+        .assistant
+        .model_details(&model_id)
+        .await
+        .map_err(command_error)
+}
+
+#[tauri::command(rename_all = "camelCase")]
+pub async fn assistant_refresh_models(
+    state: State<'_, AppState>,
+) -> Result<Vec<AssistantModel>, CommandError> {
+    state
+        .assistant
+        .refresh_models()
+        .await
+        .map_err(command_error)
+}
+
+#[tauri::command(rename_all = "camelCase")]
+pub async fn assistant_get_model_task_capability(
+    model_id: String,
+    task_type: String,
+    state: State<'_, AppState>,
+) -> Result<AssistantTaskCapability, CommandError> {
+    state
+        .assistant
+        .task_capability(&model_id, &task_type)
+        .await
+        .map_err(command_error)
+}
+
+#[tauri::command(rename_all = "camelCase")]
+pub async fn assistant_test_transcription(
+    model_id: String,
+    wav_base64: String,
+    state: State<'_, AppState>,
+) -> Result<AssistantTaskCapability, CommandError> {
+    if wav_base64.len() > 1_000_000 {
+        return Err(command_error(AppError::InvalidSetting(
+            "transcription test recording must be 15 seconds or shorter".into(),
+        )));
+    }
+    let wav = base64::Engine::decode(
+        &base64::engine::general_purpose::STANDARD,
+        wav_base64.as_bytes(),
+    )
+    .map_err(|_| {
+        command_error(AppError::InvalidSetting(
+            "recording audio encoding is invalid".into(),
+        ))
+    })?;
+    state
+        .assistant
+        .test_transcription(&model_id, wav)
+        .await
+        .map_err(command_error)
+}
+
+#[tauri::command(rename_all = "camelCase")]
+pub async fn assistant_test_tts(
+    model_id: String,
+    state: State<'_, AppState>,
+) -> Result<AssistantTtsTestResponse, CommandError> {
+    state
+        .assistant
+        .test_tts(&model_id)
+        .await
+        .map_err(command_error)
+}
+
+#[tauri::command]
+pub async fn assistant_test_connection(
+    state: State<'_, AppState>,
+) -> Result<serde_json::Value, CommandError> {
+    state.assistant.health().await.map_err(command_error)
+}
+
+#[tauri::command(rename_all = "camelCase")]
+pub async fn assistant_test_tool_calling(
+    model_id: String,
+    state: State<'_, AppState>,
+) -> Result<AssistantModelCapability, CommandError> {
+    state
+        .assistant
+        .test_tool_calling(&model_id)
+        .await
+        .map_err(command_error)
+}
+
+#[tauri::command(rename_all = "camelCase")]
+pub async fn assistant_get_tool_calling_capability(
+    model_id: String,
+    state: State<'_, AppState>,
+) -> Result<Option<AssistantModelCapability>, CommandError> {
+    state
+        .assistant
+        .capability(&model_id)
+        .await
+        .map_err(command_error)
+}
+
+#[tauri::command]
+pub async fn assistant_list_conversations(
+    state: State<'_, AppState>,
+) -> Result<Vec<Conversation>, CommandError> {
+    state.assistant.conversations().await.map_err(command_error)
+}
+
+#[tauri::command]
+pub async fn assistant_new_conversation(
+    state: State<'_, AppState>,
+) -> Result<String, CommandError> {
+    state
+        .assistant
+        .new_conversation()
+        .await
+        .map_err(command_error)
+}
+
+#[tauri::command(rename_all = "camelCase")]
+pub async fn assistant_get_messages(
+    conversation_id: String,
+    state: State<'_, AppState>,
+) -> Result<Vec<AssistantMessage>, CommandError> {
+    state
+        .assistant
+        .messages(&conversation_id)
+        .await
+        .map_err(command_error)
+}
+
+#[tauri::command(rename_all = "camelCase")]
+pub async fn assistant_rename_conversation(
+    conversation_id: String,
+    title: String,
+    state: State<'_, AppState>,
+) -> Result<(), CommandError> {
+    state
+        .assistant
+        .rename_conversation(&conversation_id, &title)
+        .await
+        .map_err(command_error)
+}
+
+#[tauri::command(rename_all = "camelCase")]
+pub async fn assistant_delete_conversation(
+    conversation_id: String,
+    state: State<'_, AppState>,
+) -> Result<(), CommandError> {
+    state
+        .assistant
+        .delete_conversation(&conversation_id)
+        .await
+        .map_err(command_error)
+}
+
+#[tauri::command]
+pub async fn assistant_clear_history(state: State<'_, AppState>) -> Result<(), CommandError> {
+    state.assistant.clear_history().await.map_err(command_error)
+}
+
+#[tauri::command(rename_all = "camelCase")]
+pub async fn assistant_send_message(
+    request_id: String,
+    conversation_id: String,
+    content: String,
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+) -> Result<(), CommandError> {
+    state
+        .assistant
+        .send_message(&app, &request_id, &conversation_id, &content)
+        .await
+        .map_err(command_error)
+}
+
+#[tauri::command(rename_all = "camelCase")]
+pub async fn assistant_cancel(
+    request_id: String,
+    state: State<'_, AppState>,
+) -> Result<bool, CommandError> {
+    Ok(state.assistant.cancel(&request_id).await)
+}
+
+#[tauri::command]
+pub async fn assistant_transcribe_wav(
+    wav_base64: String,
+    state: State<'_, AppState>,
+) -> Result<String, CommandError> {
+    if wav_base64.len() > 22 * 1024 * 1024 {
+        return Err(command_error(AppError::InvalidSetting(
+            "recording exceeds the maximum supported size".into(),
+        )));
+    }
+    let wav = base64::Engine::decode(
+        &base64::engine::general_purpose::STANDARD,
+        wav_base64.as_bytes(),
+    )
+    .map_err(|_| {
+        command_error(AppError::InvalidSetting(
+            "recording audio encoding is invalid".into(),
+        ))
+    })?;
+    state
+        .assistant
+        .transcribe_wav(wav, tokio_util::sync::CancellationToken::new())
+        .await
+        .map_err(command_error)
+}
+
+#[tauri::command(rename_all = "camelCase")]
+pub async fn assistant_speak(
+    request_id: String,
+    text: String,
+    state: State<'_, AppState>,
+) -> Result<crate::voice::AudioResponse, CommandError> {
+    state
+        .voice
+        .speak(&request_id, &text)
+        .await
+        .map_err(command_error)
+}
+
+#[tauri::command(rename_all = "camelCase")]
+pub async fn assistant_stop_speech(
+    request_id: String,
+    state: State<'_, AppState>,
+) -> Result<bool, CommandError> {
+    Ok(state.voice.cancel(&request_id).await)
 }
 
 #[tauri::command]

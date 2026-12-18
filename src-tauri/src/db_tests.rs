@@ -20,7 +20,7 @@ fn temporary_database_path(label: &str) -> std::path::PathBuf {
 async fn fresh_database_initializes_and_repeated_initialization_is_safe() {
     let path = temporary_database_path("fresh");
     let database = Database::connect(&path).await.expect("initialize database");
-    assert_eq!(database.applied_migrations().await.unwrap(), 6);
+    assert_eq!(database.applied_migrations().await.unwrap(), 8);
     let defaults = database.settings().await.unwrap();
     assert!(defaults.contains(&("deployment_mode".into(), "standalone".into())));
     assert!(defaults.contains(&("log_level".into(), "info".into())));
@@ -31,9 +31,63 @@ async fn fresh_database_initializes_and_repeated_initialization_is_safe() {
     drop(database);
 
     let reopened = Database::connect(&path).await.expect("reopen database");
-    assert_eq!(reopened.applied_migrations().await.unwrap(), 6);
-    assert_eq!(reopened.settings().await.unwrap().len(), 15);
+    assert_eq!(reopened.applied_migrations().await.unwrap(), 8);
+    let reopened_settings = reopened.settings().await.unwrap();
+    assert_eq!(reopened_settings.len(), 37);
+    assert!(reopened_settings.contains(&(
+        "assistant_lemonade_endpoint".into(),
+        "http://127.0.0.1:13305".into()
+    )));
     drop(reopened);
+    let _ = std::fs::remove_file(&path);
+    let _ = std::fs::remove_file(path.with_extension("sqlite3-wal"));
+    let _ = std::fs::remove_file(path.with_extension("sqlite3-shm"));
+}
+
+#[tokio::test]
+async fn assistant_model_tasks_migration_preserves_choices_and_copies_tool_test() {
+    let path = temporary_database_path("assistant-model-tasks");
+    let options = sqlx::sqlite::SqliteConnectOptions::new()
+        .filename(&path)
+        .create_if_missing(true)
+        .foreign_keys(true);
+    let pool = sqlx::SqlitePool::connect_with(options).await.unwrap();
+    let phase_seven = sqlx::migrate::Migrator {
+        migrations: Cow::Owned(
+            MIGRATOR
+                .iter()
+                .filter(|migration| migration.version <= 7)
+                .cloned()
+                .collect(),
+        ),
+        ignore_missing: false,
+        locking: true,
+        no_tx: false,
+    };
+    phase_seven.run(&pool).await.unwrap();
+    sqlx::query("UPDATE app_settings SET value='my-chat-model' WHERE key='assistant_model_id'")
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query(
+        "UPDATE app_settings SET value='my-transcriber' WHERE key='assistant_whisper_model_id'",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    sqlx::query("INSERT INTO assistant_model_capabilities(model_id,tool_calling_supported,failure_reason) VALUES('my-chat-model',1,NULL)").execute(&pool).await.unwrap();
+    pool.close().await;
+
+    let database = Database::connect(&path)
+        .await
+        .expect("apply model-task migration");
+    let settings = database.settings().await.unwrap();
+    assert!(settings.contains(&("assistant_model_id".into(), "my-chat-model".into())));
+    assert!(settings.contains(&("assistant_whisper_model_id".into(), "my-transcriber".into())));
+    assert!(settings.contains(&("assistant_kokoro_model_id".into(), "kokoro-v1".into())));
+    let task_status: String = sqlx::query_scalar("SELECT test_status FROM assistant_model_task_capabilities WHERE model_id='my-chat-model' AND task_type='tool_calling'").fetch_one(&database.pool).await.unwrap();
+    assert_eq!(task_status, "passed");
+    drop(database);
     let _ = std::fs::remove_file(&path);
     let _ = std::fs::remove_file(path.with_extension("sqlite3-wal"));
     let _ = std::fs::remove_file(path.with_extension("sqlite3-shm"));
@@ -66,7 +120,7 @@ async fn phase_one_database_migrates_without_losing_existing_settings() {
     let database = Database::connect(&path)
         .await
         .expect("apply Phase 02 migration");
-    assert_eq!(database.applied_migrations().await.unwrap(), 6);
+    assert_eq!(database.applied_migrations().await.unwrap(), 8);
     assert!(database
         .settings()
         .await

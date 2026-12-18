@@ -1,5 +1,14 @@
 # Change log
 
+## 2026-12-18 — Phase 08 assistant and voice integration
+
+- Added a loopback-only Lemonade client, model discovery and manual tool-calling probe, streaming chat, cancellation, bounded read-tool orchestration, local conversations and migration 0007.
+- Added a desktop-only assistant identity authorized by the existing permission service for five read permission groups; market refresh, arbitrary URL access and code execution are not exposed.
+- Added a dedicated Assistant page and shared floating panel, structured tool result cards, conversation export/delete, explicit push-to-talk WAV conversion and Whisper submission.
+- Added Kokoro local speech and consent-gated ElevenLabs streaming TTS behind a Rust provider interface. Secrets stay in Windows Credential Manager; conversation audio retention defaults off.
+- Lemonade 11.6.0 was inspected before implementation. Qwen3-Coder-30B-A3B-Instruct-GGUF passed a real structured tool-call probe; Gemma 4 returned a device-removed error locally. Whisper and Kokoro endpoints worked. ElevenLabs was not tested because no key/consent was supplied.
+- Verification status and environment caveats are in [Phase 08 completion report](docs/phase-08-completion-report.md).
+
 ## 2026-12-17 — Phase 07 watchlists and analytics
 
 - Added migration 0006 for watchlists, stable item membership with history, denomination-aware targets, price alert rules/events, and audit rows.

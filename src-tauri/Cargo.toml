@@ -33,7 +33,7 @@ base64 = "0.22"
 sha2 = "0.10"
 subtle = "2"
 uuid = { version = "1", features = ["v4"] }
-reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls", "stream"] }
 rmcp = { version = "=3.15.0", default-features = false, features = ["macros", "schemars", "server", "transport-io", "transport-streamable-http-server"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
@@ -41,6 +41,7 @@ sqlx = { version = "0.8.6", default-features = false, features = ["runtime-tokio
 tauri = { version = "2", features = [] }
 thiserror = "2"
 time = { version = "0.3", default-features = false, features = ["parsing"] }
+url = "2"
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "time", "signal", "sync", "net"] }
 tokio-util = { version = "0.7", features = ["rt"] }
 tracing = "0.1"

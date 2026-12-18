@@ -117,6 +117,12 @@ No automatic trading, in-game interaction, game-memory reading, player authentic
 - Six typed Tauri commands expose dashboard and item browsing. Item detail delegates currency conversion and historical analytics to existing Rust services; the frontend remains a presentation client.
 - The Overview page and Market Explorer use the existing dark React/Tailwind/Recharts UI. The dashboard displays actual snapshots, movers, currency rates, source health, and collection jobs. The Explorer preserves original values while showing optional conversion and bounded saved history.
 - See `dashboard.md`, `market-explorer.md`, `market-query-model.md`, and `phase-06-completion-report.md` for query and test details.
+
+## Phase 08 assistant and voice
+
+Migration 0007 stores local conversations/messages, a fixed desktop assistant identity with five read permissions, manually tested model capability, and optional retained-audio file metadata. The assistant uses the existing Analytics, Conversion, Dashboard, Database, and Permission services through an internal allowlisted tool executor; it does not call the local MCP HTTP server. Lemonade requests are restricted to numeric loopback HTTP addresses. Model tool calling is enabled only after an actual selected-model probe succeeds. See [assistant architecture](assistant-architecture.md), [permission boundary](assistant-permissions.md), and [privacy rules](assistant-privacy.md).
+
+Push-to-talk audio is requested only from an explicit microphone action and converted to mono PCM16 WAV at 16 kHz before Lemonade Whisper. Speech synthesis stays behind a Rust provider interface: Kokoro uses Lemonade locally; ElevenLabs is separately consent-gated and receives only requested response text. API credentials are stored in Windows Credential Manager. There is no cloud LLM fallback or always-on microphone.
 # Phase 07 watchlists and alerting
 
 Migration 0006 extends the local SQLite store with watchlists, stable market-item entries, historical membership timestamps, alert rules/events, and mutation audit. Desktop commands and MCP tools call the same `WatchlistService`; MCP callers are authorized against `watchlist.read`, `watchlist.write`, or `watchlist.analytics.read`. Market conversion stays in `ConversionService`, and trends use `AnalyticsService`.

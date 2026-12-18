@@ -47,6 +47,19 @@ pub struct WatchlistEntry {
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
+pub struct TrackedItemMatch {
+    pub watchlist_id: String,
+    pub watchlist_name: String,
+    pub entry_id: String,
+    pub item_id: String,
+    pub item_name: String,
+    pub base_type: Option<String>,
+    pub league_id: String,
+    pub category_id: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct AlertEvent {
     pub event_id: String,
     pub rule_id: Option<String>,
@@ -144,6 +157,41 @@ impl WatchlistService {
                 })
             })
             .collect()
+    }
+
+    pub async fn find_tracked_items(
+        &self,
+        query: &str,
+        limit: u32,
+    ) -> Result<Vec<TrackedItemMatch>, AppError> {
+        let query = query.trim();
+        if query.is_empty() || query.len() > 200 {
+            return Err(AppError::InvalidSetting(
+                "item search must contain 1 to 200 characters".into(),
+            ));
+        }
+        let rows = sqlx::query("SELECT w.watchlist_id,w.name AS watchlist_name,e.entry_id,e.item_id,i.item_name,i.base_type,e.league_id,e.category_id FROM watchlist_entries e JOIN watchlists w ON w.watchlist_id=e.watchlist_id JOIN market_items i ON i.item_id=e.item_id WHERE w.deleted_at IS NULL AND w.archived_at IS NULL AND e.removed_at IS NULL AND (instr(lower(i.item_name),lower(?))>0 OR instr(lower(COALESCE(i.base_type,'')),lower(?))>0 OR instr(lower(e.item_id),lower(?))>0) ORDER BY w.name,i.item_name,e.league_id,e.category_id LIMIT ?")
+            .bind(query)
+            .bind(query)
+            .bind(query)
+            .bind(i64::from(limit.clamp(1, 100)))
+            .fetch_all(&self.database.pool)
+            .await?;
+        let mut matches = Vec::with_capacity(rows.len());
+        for row in rows {
+            let item_id: String = row.try_get("item_id")?;
+            matches.push(TrackedItemMatch {
+                watchlist_id: row.try_get("watchlist_id")?,
+                watchlist_name: row.try_get("watchlist_name")?,
+                entry_id: row.try_get("entry_id")?,
+                item_id,
+                item_name: row.try_get("item_name")?,
+                base_type: row.try_get("base_type")?,
+                league_id: row.try_get("league_id")?,
+                category_id: row.try_get("category_id")?,
+            });
+        }
+        Ok(matches)
     }
 
     pub async fn entries(

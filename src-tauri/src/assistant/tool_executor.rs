@@ -78,6 +78,24 @@ pub(super) async fn execute(
             quality = freshness(observed_at);
             json!(rows)
         }
+        "find_tracked_items" => {
+            let query = required_str(args, "query")?;
+            if query.trim().is_empty() || query.len() > 200 {
+                return Err(invalid("query must contain 1 to 200 characters"));
+            }
+            let matches = crate::watchlists::WatchlistService::new(database.clone())
+                .find_tracked_items(
+                    query,
+                    optional_u32(args, "limit").unwrap_or(25).clamp(1, 100),
+                )
+                .await?;
+            quality = if matches.is_empty() {
+                "unavailableSourceData"
+            } else {
+                "available"
+            };
+            json!({"query":query,"matchCount":matches.len(),"matches":matches})
+        }
         "get_item_attributes" => {
             let (item, league, category) = item_args(args)?;
             let attributes = MarketExplorerService::new(database.clone())
@@ -333,6 +351,7 @@ fn required_permission(name: &str) -> Result<&'static str, AppError> {
         | "get_item_volatility"
         | "get_market_movers"
         | "get_dashboard_currency_summary" => Ok("market.analytics.read"),
+        "find_tracked_items" => Ok("watchlist.read"),
         "get_data_sources" => Ok("sources.read"),
         "get_collection_status" | "get_dashboard_summary" | "get_dashboard_activity" => {
             Ok("collection.status.read")
@@ -350,6 +369,10 @@ fn summarize(name: &str, data: &Value) -> String {
         "search_market_items" => format!(
             "{} matching market items",
             data.as_array().map_or(0, Vec::len)
+        ),
+        "find_tracked_items" => format!(
+            "{} matching tracked items across saved leagues",
+            data.get("matchCount").and_then(Value::as_u64).unwrap_or(0)
         ),
         "get_item_attributes" => {
             "Locally collected item source attributes and modifier groups".into()

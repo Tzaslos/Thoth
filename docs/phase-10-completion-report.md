@@ -3,7 +3,7 @@
 **Status:** Implementation and verification complete on the feature branch; not merged.
 **Branch:** `feature/phase-10-item-intelligence`
 **Baseline:** `f2e5b1317eba3e5f3d7d9d3788e6a8ff75ec2da0`
-**Commit:** pending.
+**Implementation commit:** `0f535012e46734e8b97ddd38bee69cc520a9dc0d`
 
 ## Delivered
 
@@ -44,6 +44,6 @@ No live user database coverage audit was performed; coverage depends on which op
 
 ## Git
 
-- Implementation commit: pending.
-- Final report commit: pending.
+- Implementation commit: `0f535012e46734e8b97ddd38bee69cc520a9dc0d`.
+- This report is finalized in the follow-up documentation commit on the same branch.
 - No merge to `main` and no Phase 11 work.

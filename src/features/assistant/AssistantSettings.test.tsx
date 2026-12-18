@@ -87,6 +87,21 @@ describe("AssistantSettings model selection", () => {
     await waitFor(() => expect(invoke).toHaveBeenCalledWith("assistant_test_tts", { modelId: "tts-one" }));
   });
 
+  it("allows explicit provider switching without changing the independent local speech model", async () => {
+    invoke.mockImplementation(async (command: string) => {
+      if (command === "assistant_get_settings") return settings;
+      if (command === "assistant_refresh_models") return [model("chat-one", ["chat"]), model("speech-one", ["transcription"], true, "transcription"), model("tts-one", ["tts"], true, "tts")];
+      if (command === "assistant_get_model_details") return { model: model("chat-one", ["chat"]), effectiveOptions: null, detailSupported: false, optionsSupported: false };
+      if (command === "assistant_get_model_task_capability") return null;
+      return null;
+    });
+    render(<AssistantSettings />);
+    await screen.findByRole("combobox", { name: "Speech generation model" });
+    fireEvent.change(screen.getByRole("combobox", { name: "Speech provider" }), { target: { value: "elevenlabs" } });
+    await waitFor(() => expect(invoke).toHaveBeenCalledWith("assistant_update_setting", { key: "assistant_tts_provider", value: "elevenlabs" }));
+    expect((screen.getByRole("combobox", { name: "Speech generation model" }) as HTMLSelectElement).value).toBe("tts-one");
+  });
+
   it("keeps Qwen visible using its inferred FLM deployment and shows runtime eligibility", async () => {
     const qwen = model("Qwen3-Coder-30B-A3B-Instruct-GGUF", ["coding", "tool-calling"]);
     invoke.mockImplementation(async (command: string) => {

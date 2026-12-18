@@ -1429,6 +1429,23 @@ pub(super) fn classify_model_failure(message: &str) -> String {
         "device_removed".into()
     } else if lower.contains("timeout") || lower.contains("timed out") {
         "timeout".into()
+    } else if lower.contains("empty transcription") {
+        "empty_transcription".into()
+    } else if lower.contains("recording must be a wav") || lower.contains("invalid wav") {
+        "invalid_wav".into()
+    } else if lower.contains("model unavailable")
+        || lower.contains("model not found")
+        || lower.contains("unknown model")
+        || lower.contains("http 404")
+    {
+        "model_unavailable".into()
+    } else if lower.contains("backend") || lower.contains("execution") || lower.contains("npu") {
+        "backend_execution_failure".into()
+    } else if lower.contains("http ")
+        || lower.contains("api response")
+        || lower.contains("http_api_failure")
+    {
+        "http_api_failure".into()
     } else if lower.contains("404")
         || lower.contains("not supported")
         || lower.contains("unsupported")
@@ -1436,10 +1453,7 @@ pub(super) fn classify_model_failure(message: &str) -> String {
         "unsupported".into()
     } else if lower.contains("could not connect") || lower.contains("connection refused") {
         "server_unavailable".into()
-    } else if lower.contains("invalid")
-        || lower.contains("no visible response")
-        || lower.contains("empty transcription")
-    {
+    } else if lower.contains("invalid") || lower.contains("no visible response") {
         "invalid_response".into()
     } else {
         "provider_error".into()

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { blobToMonoPcm16Wav } from "./audio";
+import { normalizeUiError } from "./errors";
 
 type Setting = { key: string; value: string };
 type Model = { id: string; downloaded: boolean; labels: string[]; recipe?: string | null; explicitDeployment?: string | null; inferredDeployment?: string | null; effectiveDeployment?: string | null; capabilities?: string[]; supportedBackends: string[]; maxContextWindow?: number | null; contextLength?: number | null; components: unknown[]; checkpointStatus?: unknown; recipeOptions: Record<string, unknown> };
@@ -114,17 +115,25 @@ export default function AssistantSettings() {
     const modelId = selected.tts;
     if (!modelId) return;
     setBusyTask("tts");
+    let result: TtsTest;
+    try { result = await invoke<TtsTest>("assistant_test_tts", { modelId }); }
+    catch (reason) { setMessage(`Speech synthesis failed: ${normalizeUiError(reason)}`); setBusyTask(""); return; }
+    setCapabilities((current) => ({ ...current, [`${modelId}:tts`]: result.capability }));
+    if (!result.audioBase64 || !result.mimeType) {
+      setMessage(`Speech synthesis failed (${result.capability.failureClassification ?? "provider error"}): ${normalizeUiError(result.capability.failureMessage, "No audio returned.")}`);
+      setBusyTask("");
+      return;
+    }
+    let audio: HTMLAudioElement;
     try {
-      const result = await invoke<TtsTest>("assistant_test_tts", { modelId });
-      setCapabilities((current) => ({ ...current, [`${modelId}:tts`]: result.capability }));
-      if (!result.audioBase64 || !result.mimeType) {
-        setMessage(`Text-to-speech test failed (${result.capability.failureClassification ?? "provider error"}): ${result.capability.failureMessage ?? "No audio returned."}`);
-        return;
-      }
-      const audio = new Audio(`data:${result.mimeType};base64,${result.audioBase64}`);
-      await audio.play();
-      setMessage("Text-to-speech test returned playable audio from the selected local model.");
-    } catch (reason) { setMessage(`Text-to-speech test failed: ${String(reason)}`); }
+      if (!["audio/wav", "audio/mpeg"].includes(result.mimeType)) throw new Error("Provider returned an unsupported audio format.");
+      const binary = atob(result.audioBase64);
+      if (!binary.length || binary.length > 20 * 1024 * 1024) throw new Error("Provider returned empty or oversized audio data.");
+      if (result.mimeType === "audio/wav" && (binary.length < 44 || binary.slice(0, 4) !== "RIFF" || binary.slice(8, 12) !== "WAVE")) throw new Error("Provider WAV response has an invalid RIFF/WAVE header.");
+      audio = new Audio(`data:${result.mimeType};base64,${result.audioBase64}`);
+    } catch (reason) { setMessage(`Audio response validation failed: ${normalizeUiError(reason)}`); setBusyTask(""); return; }
+    try { await audio.play(); setMessage("Text-to-speech test returned playable audio from the selected local model."); }
+    catch (reason) { setMessage(`Browser audio playback failed: ${normalizeUiError(reason)}`); }
     finally { setBusyTask(""); }
   }
 

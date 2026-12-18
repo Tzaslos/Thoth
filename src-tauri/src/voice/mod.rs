@@ -1,3 +1,4 @@
+pub(crate) mod diagnostics;
 mod elevenlabs;
 pub(crate) mod kokoro;
 mod playback;

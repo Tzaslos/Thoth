@@ -174,14 +174,33 @@ fn model_deployment_capability_filters_are_label_based() {
 }
 
 #[test]
-fn transcription_provider_failures_keep_classification_and_empty_text_is_invalid() {
+fn transcription_failures_keep_specific_provider_classifications() {
     assert_eq!(
         classify_model_failure("local AI returned HTTP 500: device removed"),
         "device_removed"
     );
     assert_eq!(
         classify_model_failure("Whisper returned empty transcription text"),
-        "invalid_response"
+        "empty_transcription"
+    );
+    assert_eq!(classify_model_failure("Whisper transcription failed: HTTP 503 (backend_execution_failure): NPU backend unavailable"), "backend_execution_failure");
+    assert_eq!(
+        classify_model_failure(
+            "Whisper transcription failed: HTTP 404 (model_unavailable): model unavailable"
+        ),
+        "model_unavailable"
+    );
+    assert_eq!(
+        classify_model_failure("Whisper transcription timed out (timeout)"),
+        "timeout"
+    );
+    assert_eq!(
+        classify_model_failure("recording must be a WAV file containing mono 16 kHz PCM16 audio"),
+        "invalid_wav"
+    );
+    assert_eq!(
+        classify_model_failure("Whisper returned invalid API response (http_api_failure)"),
+        "http_api_failure"
     );
 }
 

@@ -5,6 +5,7 @@ use tokio_util::sync::CancellationToken;
 use url::Url;
 
 use super::{
+    diagnostics,
     provider::{SynthesizedAudio, TtsProvider},
     voice_settings::VoiceSettings,
 };
@@ -61,19 +62,32 @@ impl TtsProvider for KokoroProvider {
             self.settings.lemonade_endpoint.trim_end_matches('/')
         );
         let request=self.client.post(url).json(&json!({"model":self.settings.kokoro_model_id,"input":text,"voice":self.settings.kokoro_voice,"speed":self.settings.speed,"response_format":"wav"}));
-        let response = tokio::select! {_ = cancellation.cancelled()=>return Err(AppError::Collection("voice synthesis was cancelled".into())),result=request.send()=>result.map_err(|_|AppError::Collection("could not connect to local Kokoro".into()))?};
+        let response = tokio::select! {
+            _ = cancellation.cancelled() => return Err(AppError::Collection("Kokoro synthesis cancelled (cancelled)".into())),
+            result = request.send() => result.map_err(|error| diagnostics::request_error("Kokoro", &error))?,
+        };
         if !response.status().is_success() {
-            return Err(AppError::Collection(format!(
-                "Local text-to-speech returned HTTP {}",
-                response.status()
-            )));
+            let status = response.status();
+            let body = response.text().await.unwrap_or_default();
+            return Err(diagnostics::http_error("Kokoro", status, &body));
         }
-        let bytes = response.bytes().await.map_err(|_| {
-            AppError::Collection("local text-to-speech audio response failed".into())
-        })?;
+        let bytes = response
+            .bytes()
+            .await
+            .map_err(|error| diagnostics::request_error("Kokoro", &error))?;
         if bytes.is_empty() || bytes.len() > 20 * 1024 * 1024 {
             return Err(AppError::Collection(
-                "local text-to-speech returned empty or oversized audio".into(),
+                "Kokoro audio response validation failed (audio_response_validation): empty or oversized audio".into(),
+            ));
+        }
+        if bytes.len() < 44
+            || &bytes[0..4] != b"RIFF"
+            || &bytes[8..12] != b"WAVE"
+            || u32::from_le_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]) as usize
+                != bytes.len() - 8
+        {
+            return Err(AppError::Collection(
+                "Kokoro audio response validation failed (audio_response_validation): invalid RIFF/WAVE data".into(),
             ));
         }
         Ok(SynthesizedAudio {
@@ -82,5 +96,170 @@ impl TtsProvider for KokoroProvider {
             provider: "kokoro",
             sample_rate: 24_000,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::KokoroProvider;
+    use crate::voice::{provider::TtsProvider, voice_settings::VoiceSettings};
+    use serde_json::Value;
+    use std::{
+        io::{Read, Write},
+        net::TcpListener,
+        thread,
+    };
+    use tokio_util::sync::CancellationToken;
+
+    fn settings(endpoint: String) -> VoiceSettings {
+        VoiceSettings {
+            provider: "kokoro".into(),
+            lemonade_endpoint: endpoint,
+            elevenlabs_enabled: false,
+            elevenlabs_consent: false,
+            elevenlabs_voice_id: String::new(),
+            elevenlabs_model_id: String::new(),
+            kokoro_enabled: true,
+            kokoro_model_id: "kokoro-selected".into(),
+            kokoro_voice: "voice/id with spaces".into(),
+            auto_fallback: true,
+            speed: 1.0,
+            volume: 0.8,
+            elevenlabs_key: None,
+        }
+    }
+
+    fn receive_request(socket: &mut std::net::TcpStream) -> Vec<u8> {
+        let mut bytes = Vec::new();
+        let mut buffer = [0; 4096];
+        let header_end = loop {
+            let count = socket.read(&mut buffer).unwrap();
+            bytes.extend_from_slice(&buffer[..count]);
+            if let Some(index) = bytes.windows(4).position(|part| part == b"\r\n\r\n") {
+                break index + 4;
+            }
+        };
+        let header = String::from_utf8_lossy(&bytes[..header_end]);
+        let content_length = header
+            .lines()
+            .find_map(|line| {
+                let (key, value) = line.split_once(':')?;
+                key.eq_ignore_ascii_case("content-length")
+                    .then(|| value.trim().parse::<usize>().ok())
+                    .flatten()
+            })
+            .unwrap_or(0);
+        while bytes.len() < header_end + content_length {
+            let count = socket.read(&mut buffer).unwrap();
+            bytes.extend_from_slice(&buffer[..count]);
+        }
+        bytes
+    }
+
+    fn response(status: &str, body: &[u8]) -> String {
+        format!("HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}", body.len(), String::from_utf8_lossy(body))
+    }
+
+    fn wav() -> Vec<u8> {
+        let mut wav = vec![0; 46];
+        wav[..4].copy_from_slice(b"RIFF");
+        wav[4..8].copy_from_slice(&38u32.to_le_bytes());
+        wav[8..12].copy_from_slice(b"WAVE");
+        wav[12..16].copy_from_slice(b"fmt ");
+        wav[16..20].copy_from_slice(&16u32.to_le_bytes());
+        wav[20..22].copy_from_slice(&1u16.to_le_bytes());
+        wav[22..24].copy_from_slice(&1u16.to_le_bytes());
+        wav[24..28].copy_from_slice(&24_000u32.to_le_bytes());
+        wav[28..32].copy_from_slice(&48_000u32.to_le_bytes());
+        wav[32..34].copy_from_slice(&2u16.to_le_bytes());
+        wav[34..36].copy_from_slice(&16u16.to_le_bytes());
+        wav[36..40].copy_from_slice(b"data");
+        wav[40..44].copy_from_slice(&2u32.to_le_bytes());
+        wav
+    }
+
+    #[tokio::test]
+    async fn sends_selected_model_and_exact_voice_identifier_to_lemonade() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        let body = wav();
+        let server = thread::spawn(move || {
+            let (mut socket, _) = listener.accept().unwrap();
+            let request = receive_request(&mut socket);
+            let split = request
+                .windows(4)
+                .position(|part| part == b"\r\n\r\n")
+                .unwrap()
+                + 4;
+            assert!(String::from_utf8_lossy(&request[..split])
+                .starts_with("POST /v1/audio/speech HTTP/1.1"));
+            let payload: Value = serde_json::from_slice(&request[split..]).unwrap();
+            assert_eq!(payload["model"], "kokoro-selected");
+            assert_eq!(payload["voice"], "voice/id with spaces");
+            let header = format!("HTTP/1.1 200 OK\r\nContent-Type: audio/wav\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", body.len());
+            socket.write_all(header.as_bytes()).unwrap();
+            socket.write_all(&body).unwrap();
+        });
+        let provider = KokoroProvider::new(settings(format!("http://{address}"))).unwrap();
+        let result = provider
+            .synthesize("hello", &CancellationToken::new())
+            .await
+            .unwrap();
+        server.join().unwrap();
+        assert_eq!(result.provider, "kokoro");
+        assert_eq!(result.bytes, wav());
+    }
+
+    #[tokio::test]
+    async fn reports_kokoro_http_status_provider_classification_and_message() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        let server = thread::spawn(move || {
+            let (mut socket, _) = listener.accept().unwrap();
+            let _ = receive_request(&mut socket);
+            socket
+                .write_all(
+                    response(
+                        "503 Service Unavailable",
+                        br#"{"error":{"message":"NPU backend device removed"}}"#,
+                    )
+                    .as_bytes(),
+                )
+                .unwrap();
+        });
+        let provider = KokoroProvider::new(settings(format!("http://{address}"))).unwrap();
+        let error = provider
+            .synthesize("hello", &CancellationToken::new())
+            .await
+            .unwrap_err()
+            .to_string();
+        server.join().unwrap();
+        assert!(error.contains("Kokoro synthesis failed: HTTP 503 (device_removed)"));
+        assert!(error.contains("NPU backend device removed"));
+    }
+
+    #[tokio::test]
+    async fn cancellation_interrupts_a_pending_kokoro_request() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        let server = thread::spawn(move || {
+            let (mut socket, _) = listener.accept().unwrap();
+            let _ = receive_request(&mut socket);
+            thread::sleep(std::time::Duration::from_millis(200));
+        });
+        let provider = KokoroProvider::new(settings(format!("http://{address}"))).unwrap();
+        let cancellation = CancellationToken::new();
+        let cancel = cancellation.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+            cancel.cancel();
+        });
+        let error = provider
+            .synthesize("hello", &cancellation)
+            .await
+            .unwrap_err()
+            .to_string();
+        server.join().unwrap();
+        assert!(error.contains("cancelled"));
     }
 }

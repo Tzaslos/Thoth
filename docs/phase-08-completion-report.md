@@ -127,6 +127,28 @@ Transcription tests now reject HTTP-success responses with missing or whitespace
 | Windows Tauri development build | Compiled and launched successfully. |
 | Rust MCP dependency | `rmcp` remains 3.15.0. |
 
+### Voice pipeline reliability correction
+
+The push-to-talk path now captures mono Float32 PCM directly from Web Audio, resamples it to 16 kHz, and builds signed PCM16 RIFF/WAVE data before invoking the selected Whisper model. Microphone capture no longer uses MediaRecorder output or `decodeAudioData`. Microphone permission remains tied to explicit push-to-talk activation; release, cancellation, and the configured duration limit stop tracks, disconnect nodes, and close the AudioContext. The separate file-picker transcription test still decodes a user-selected file.
+
+Frontend voice errors normalize Tauri error objects, `Error` values, and strings, redact credentials, and avoid showing `[object Object]`. Synthesis, audio response validation, and browser playback errors have distinct messages. Kokoro and ElevenLabs HTTP failures include provider, status, bounded safe message, and classification. The selected Kokoro model and configured voice id continue to reach the local endpoint unchanged. Automatic cloud-to-local fallback remains configurable, is constructed only after a cloud failure, respects cancellation, and retains both provider failures when both attempts fail. Existing explicit cloud consent remains enforced.
+
+Whisper requests use the selected `assistant_whisper_model_id`. HTTP/API, backend/device-removed, model-unavailable, timeout, invalid WAV, and empty-transcription failures are classified separately. Empty text remains a failed transcription; Whisper errors do not alter the reasoning or speech model selections.
+
+| Check | Result |
+|---|---|
+| `npm test` | Passed: 10 files, 30 tests. |
+| `npm run build` | Passed. Vite reports an 848.90 kB minified JavaScript chunk advisory (500 kB threshold). |
+| `cargo +1.88.0 test --all-targets --offline -- --test-threads=1` | Passed: 85 library tests and 2 MCP transport integration tests. |
+| `cargo +1.88.0 check --all-targets --offline` | Passed. |
+| `cargo fmt --all -- --check` | Passed with installed stable rustfmt. Rust 1.88.0 remains installed and unchanged. |
+| Windows Tauri debug build (`npm run tauri build -- --debug --no-bundle`) | Passed; built `src-tauri/target/debug/thoth.exe`. The app was not launched, so no startup collection or live inference was triggered. |
+| Tauri package mismatch check | Ran during build; no mismatch warning was reported. |
+| Rust MCP dependency | `rmcp` remains 3.15.0. |
+| `git diff --check` | Passed after the report update. |
+
+Live microphone, Whisper, Kokoro playback, tool-call, and consented ElevenLabs checks remain acceptance actions on the user's MinisForum. No NPU behavior is assumed, and no driver, Lemonade configuration, or model download was changed.
+
 ### Recipe-default eligibility revision
 
 Follow-up review confirmed that Lemonade recipes define deployment defaults when there is no explicit deployment label. THOTH now resolves explicit deployment first, then recognized recipe defaults (`llamacpp`, `flm`, `ryzenai-llm`, `vllm`, and `cloud` to chat; `whispercpp` to transcription; `kokoro` to TTS). Capability labels are kept separate. An explicit deployment overrides a conflicting recipe default. The backend validates effective chat deployment before accepting chat requests or tool-calling probes; probes additionally require the `tool-calling` capability, and a successful real probe remains mandatory before tools are exposed.

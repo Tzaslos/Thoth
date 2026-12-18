@@ -83,15 +83,16 @@ impl VoiceService {
             || (preference == "auto" && settings.elevenlabs_enabled && settings.elevenlabs_consent);
         if use_cloud {
             let cloud = ElevenLabsProvider::new(settings.clone())?;
-            match cloud.synthesize(text, cancellation).await {
-                Ok(audio) => return Ok(audio),
-                Err(_) if settings.auto_fallback && settings.kokoro_enabled => {
-                    return KokoroProvider::new(settings)?
-                        .synthesize(text, cancellation)
-                        .await
-                }
-                Err(error) => return Err(error),
+            if settings.auto_fallback && settings.kokoro_enabled {
+                return synthesize_with_fallback(
+                    &cloud,
+                    || KokoroProvider::new(settings),
+                    text,
+                    cancellation,
+                )
+                .await;
             }
+            return cloud.synthesize(text, cancellation).await;
         }
         if preference == "elevenlabs" && !settings.elevenlabs_consent {
             return Err(AppError::InvalidSetting(
@@ -141,5 +142,150 @@ impl VoiceService {
                 .unwrap_or(0.8),
             elevenlabs_key: key,
         })
+    }
+}
+
+async fn synthesize_with_fallback<T, F>(
+    primary: &dyn TtsProvider,
+    fallback: F,
+    text: &str,
+    cancellation: &CancellationToken,
+) -> Result<SynthesizedAudio, AppError>
+where
+    T: TtsProvider,
+    F: FnOnce() -> Result<T, AppError>,
+{
+    match primary.synthesize(text, cancellation).await {
+        Ok(audio) => Ok(audio),
+        Err(primary_error) if cancellation.is_cancelled() => Err(primary_error),
+        Err(primary_error) => match fallback() {
+            Err(local_error) => Err(AppError::Collection(format!(
+                "Speech provider fallback failed: {}; {}",
+                primary_error, local_error
+            ))),
+            Ok(local) => local
+                .synthesize(text, cancellation)
+                .await
+                .map_err(|local_error| {
+                    AppError::Collection(format!(
+                        "Speech provider fallback failed: {}; {}",
+                        primary_error, local_error
+                    ))
+                }),
+        },
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::synthesize_with_fallback;
+    use crate::{
+        error::AppError,
+        voice::provider::{SynthesizedAudio, TtsProvider},
+    };
+    use async_trait::async_trait;
+    use std::sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc,
+    };
+    use tokio_util::sync::CancellationToken;
+
+    struct FakeProvider {
+        label: &'static str,
+        failure: Option<&'static str>,
+        called: Arc<AtomicBool>,
+    }
+
+    #[async_trait]
+    impl TtsProvider for FakeProvider {
+        async fn synthesize(
+            &self,
+            _: &str,
+            _: &CancellationToken,
+        ) -> Result<SynthesizedAudio, AppError> {
+            self.called.store(true, Ordering::SeqCst);
+            match self.failure {
+                Some(message) => Err(AppError::Collection(message.into())),
+                None => Ok(SynthesizedAudio {
+                    bytes: vec![1],
+                    mime: "audio/wav",
+                    provider: self.label,
+                    sample_rate: 16_000,
+                }),
+            }
+        }
+    }
+
+    fn fake(label: &'static str, failure: Option<&'static str>) -> (FakeProvider, Arc<AtomicBool>) {
+        let called = Arc::new(AtomicBool::new(false));
+        (
+            FakeProvider {
+                label,
+                failure,
+                called: called.clone(),
+            },
+            called,
+        )
+    }
+
+    #[tokio::test]
+    async fn fallback_is_lazy_and_runs_only_after_cloud_failure() {
+        let (cloud, cloud_called) = fake("elevenlabs", None);
+        let (local, local_called) = fake("kokoro", None);
+        let result =
+            synthesize_with_fallback(&cloud, || Ok(local), "hello", &CancellationToken::new())
+                .await
+                .unwrap();
+        assert_eq!(result.provider, "elevenlabs");
+        assert!(cloud_called.load(Ordering::SeqCst));
+        assert!(!local_called.load(Ordering::SeqCst));
+    }
+
+    #[tokio::test]
+    async fn fallback_success_supplies_local_audio_after_cloud_failure() {
+        let (cloud, _) = fake("elevenlabs", Some("ElevenLabs HTTP 401"));
+        let (local, local_called) = fake("kokoro", None);
+        let result =
+            synthesize_with_fallback(&cloud, || Ok(local), "hello", &CancellationToken::new())
+                .await
+                .unwrap();
+        assert_eq!(result.provider, "kokoro");
+        assert!(local_called.load(Ordering::SeqCst));
+    }
+
+    #[tokio::test]
+    async fn fallback_failure_preserves_both_provider_errors() {
+        let (cloud, _) = fake("elevenlabs", Some("ElevenLabs HTTP 401"));
+        let (local, _) = fake("kokoro", Some("Kokoro HTTP 503"));
+        let error =
+            synthesize_with_fallback(&cloud, || Ok(local), "hello", &CancellationToken::new())
+                .await
+                .unwrap_err()
+                .to_string();
+        assert!(error.contains("ElevenLabs HTTP 401"));
+        assert!(error.contains("Kokoro HTTP 503"));
+    }
+
+    #[tokio::test]
+    async fn cancellation_does_not_construct_or_run_fallback() {
+        let (cloud, _) = fake("elevenlabs", Some("ElevenLabs cancelled"));
+        let token = CancellationToken::new();
+        token.cancel();
+        let constructed = Arc::new(AtomicBool::new(false));
+        let flag = constructed.clone();
+        let error = synthesize_with_fallback(
+            &cloud,
+            || {
+                flag.store(true, Ordering::SeqCst);
+                Ok(fake("kokoro", None).0)
+            },
+            "hello",
+            &token,
+        )
+        .await
+        .unwrap_err()
+        .to_string();
+        assert!(error.contains("ElevenLabs cancelled"));
+        assert!(!constructed.load(Ordering::SeqCst));
     }
 }

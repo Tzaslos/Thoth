@@ -95,9 +95,46 @@ impl LemonadeClient {
         }
         let response = tokio::select! {
             _ = cancellation.cancelled() => return Err(cancelled_error()),
-            result = request.send() => result.map_err(connection_error)?,
+            result = request.send() => result.map_err(|error| {
+                if error.is_timeout() {
+                    AppError::Collection("Whisper transcription timed out (timeout)".into())
+                } else {
+                    AppError::Collection("Whisper transcription service unavailable (server_unavailable)".into())
+                }
+            })?,
         };
-        let body = response_json(response).await?;
+        let status = response.status();
+        let bytes = tokio::select! {
+            _ = cancellation.cancelled() => return Err(cancelled_error()),
+            result = response.bytes() => result.map_err(|error| {
+                if error.is_timeout() {
+                    AppError::Collection("Whisper transcription timed out (timeout)".into())
+                } else {
+                    AppError::Collection("Whisper returned an incomplete API response (http_api_failure)".into())
+                }
+            })?,
+        };
+        if !status.is_success() {
+            return Err(crate::voice::diagnostics::api_failure(
+                "Whisper",
+                "transcription",
+                status,
+                &String::from_utf8_lossy(&bytes),
+            ));
+        }
+        let body: Value = serde_json::from_slice(&bytes).map_err(|_| {
+            AppError::Collection(
+                "Whisper returned an invalid API response (http_api_failure)".into(),
+            )
+        })?;
+        if body.get("error").is_some() {
+            return Err(crate::voice::diagnostics::api_failure(
+                "Whisper",
+                "transcription",
+                status,
+                &String::from_utf8_lossy(&bytes),
+            ));
+        }
         body.get("text")
             .and_then(Value::as_str)
             .map(str::trim)
@@ -530,5 +567,63 @@ mod tests {
             .unwrap_err()
             .to_string()
             .contains("empty transcription text"));
+    }
+
+    #[tokio::test]
+    async fn transcription_uses_selected_whisper_model_and_preserves_http_diagnostics() {
+        use std::{
+            io::{Read, Write},
+            net::TcpListener,
+            thread,
+        };
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        let server = thread::spawn(move || {
+            let (mut socket, _) = listener.accept().unwrap();
+            let mut request = Vec::new();
+            let mut buffer = [0; 2048];
+            let header_end = loop {
+                let count = socket.read(&mut buffer).unwrap();
+                request.extend_from_slice(&buffer[..count]);
+                if let Some(index) = request.windows(4).position(|part| part == b"\r\n\r\n") {
+                    break index + 4;
+                }
+            };
+            let header = String::from_utf8_lossy(&request[..header_end]);
+            let length = header
+                .lines()
+                .find_map(|line| {
+                    let (key, value) = line.split_once(':')?;
+                    key.eq_ignore_ascii_case("content-length")
+                        .then(|| value.trim().parse::<usize>().ok())
+                        .flatten()
+                })
+                .unwrap();
+            while request.len() < header_end + length {
+                let count = socket.read(&mut buffer).unwrap();
+                request.extend_from_slice(&buffer[..count]);
+            }
+            let body = String::from_utf8_lossy(&request[header_end..]);
+            assert!(body.contains("name=\"model\""));
+            assert!(body.contains("whisper-selected-2026"));
+            assert!(body.contains("name=\"file\"; filename=\"push-to-talk.wav\""));
+            let response = r#"{"error":{"message":"NPU backend device removed"}}"#;
+            write!(socket, "HTTP/1.1 503 Service Unavailable\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}", response.len(), response).unwrap();
+        });
+        let result = LemonadeClient::new()
+            .unwrap()
+            .transcribe_wav(
+                &format!("http://{address}"),
+                "whisper-selected-2026",
+                "auto",
+                vec![0; 46],
+                None,
+                &tokio_util::sync::CancellationToken::new(),
+            )
+            .await;
+        server.join().unwrap();
+        let error = result.unwrap_err().to_string();
+        assert!(error.contains("Whisper transcription failed: HTTP 503 (device_removed)"));
+        assert!(error.contains("NPU backend device removed"));
     }
 }

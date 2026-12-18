@@ -40,4 +40,21 @@ describe("AssistantExperience",()=>{
     fireEvent.click(screen.getByRole("button",{name:"Send message"}));
     await waitFor(()=>expect(invoke).toHaveBeenCalledWith("assistant_send_message",expect.objectContaining({conversationId:"conversation-1",content:"What changed today?"})));
   });
+
+  it("clearly shows unverified market tools and updates after a successful probe",async()=>{
+    invoke.mockImplementation(async(command:string)=>{
+      if(command==="assistant_list_conversations")return [{conversationId:"conversation-1",title:"Market question",messageCount:0}];
+      if(command==="assistant_get_models")return [{id:"qwen-local",downloaded:true,labels:[]}];
+      if(command==="assistant_get_settings")return [{key:"assistant_model_id",value:"qwen-local"}];
+      if(command==="assistant_get_tool_calling_capability")return null;
+      if(command==="assistant_test_tool_calling")return {modelId:"qwen-local",toolCallingSupported:true,testedAt:"2026-12-18T00:00:00Z",failureReason:null};
+      if(command==="assistant_get_messages")return [];
+      return null;
+    });
+    render(<AssistantExperience full visible onExpand={vi.fn()} onClose={vi.fn()}/>);
+    expect(await screen.findByText(/Market-data tools are not verified for this model/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button",{name:"Test tool calling"}));
+    await waitFor(()=>expect(screen.getByTestId("tool-capability-status").textContent).toContain("Market-data tools are ready for this model."));
+    expect(invoke).toHaveBeenCalledWith("assistant_test_tool_calling",{modelId:"qwen-local"});
+  });
 });

@@ -7,6 +7,7 @@ import { blobToMonoPcm16Wav } from "./audio";
 type Message = { messageId: string; role: string; content: string; toolName?: string | null; toolDataJson?: string | null; createdAt: string };
 type Conversation = { conversationId: string; title: string; messageCount: number };
 type Model = { id: string; downloaded: boolean; labels: string[] };
+type ToolCallingCapability = { modelId: string; toolCallingSupported: boolean; testedAt?: string | null; failureReason?: string | null };
 type AssistantEvent = { requestId: string; conversationId: string; event: string; content?: string; toolName?: string; description?: string; status?: string; result?: unknown; observedAt?: number; qualityStatus?: string };
 
 export function AssistantExperience({ full, visible, onExpand, onClose }: { full: boolean; visible:boolean; onExpand: () => void; onClose: () => void }) {
@@ -15,6 +16,9 @@ export function AssistantExperience({ full, visible, onExpand, onClose }: { full
   const [messages, setMessages] = useState<Message[]>([]);
   const [models, setModels] = useState<Model[]>([]);
   const [model, setModel] = useState("");
+  const [toolCapability, setToolCapability] = useState<ToolCallingCapability | null>(null);
+  const [toolCapabilityLoaded, setToolCapabilityLoaded] = useState(false);
+  const [testingTools, setTestingTools] = useState(false);
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
   const [recording, setRecording] = useState(false);
@@ -48,6 +52,17 @@ export function AssistantExperience({ full, visible, onExpand, onClose }: { full
     return () => { mounted = false; };
   }, [visible]);
 
+  useEffect(() => {
+    if (!activated || !model) return;
+    let current = true;
+    setToolCapability(null);
+    setToolCapabilityLoaded(false);
+    void invoke<ToolCallingCapability | null>("assistant_get_tool_calling_capability", { modelId: model })
+      .then((capability) => { if (current) { setToolCapability(capability); setToolCapabilityLoaded(true); } })
+      .catch(() => { if (current) { setToolCapability(null); setToolCapabilityLoaded(true); } });
+    return () => { current = false; };
+  }, [activated, model]);
+
   useEffect(()=>{if(!recording)return;const timer=window.setInterval(()=>{const seconds=Math.floor((Date.now()-recordingStarted.current)/1000);setRecordingSeconds(seconds);if(seconds>=recordingLimit&&recorder.current?.state==="recording")recorder.current.stop();},250);return()=>window.clearInterval(timer);},[recording,recordingLimit]);
 
   useEffect(() => {
@@ -74,6 +89,18 @@ export function AssistantExperience({ full, visible, onExpand, onClose }: { full
   }, [activated]);
 
   const refreshConversations = async () => setConversations(await invoke<Conversation[]>("assistant_list_conversations"));
+  const testToolCalling = async () => {
+    if (!model || !toolCapabilityLoaded || testingTools) return;
+    setTestingTools(true);
+    try {
+      const capability = await invoke<ToolCallingCapability>("assistant_test_tool_calling", { modelId: model });
+      if (capability.modelId === model) setToolCapability(capability);
+    } catch (reason) {
+      setError(`Tool-calling test failed: ${String(reason)}`);
+    } finally {
+      setTestingTools(false);
+    }
+  };
   const newConversation = async () => { const id = await invoke<string>("assistant_new_conversation"); setConversationId(id); setMessages([]); await refreshConversations(); };
   const send = async (value = text) => {
     if (!value.trim() || !conversationId || busy) return;
@@ -113,6 +140,10 @@ export function AssistantExperience({ full, visible, onExpand, onClose }: { full
 
   return <section aria-label="THOTH Assistant" className={!visible?"hidden":full ? "fixed inset-y-[76px] left-[248px] right-0 z-20 flex flex-col overflow-hidden bg-ink px-9 pb-8 pt-7" : "fixed bottom-5 right-5 z-30 flex h-[min(680px,80vh)] w-[min(440px,calc(100vw-24px))] flex-col overflow-hidden rounded-2xl border border-line bg-[#151a17] shadow-2xl"}>
     <header className="flex items-center gap-3 border-b border-line px-4 py-3"><span className="grid h-9 w-9 place-items-center rounded-xl bg-moss/10 text-moss"><Bot size={18}/></span><div className="min-w-0 flex-1"><div className="text-sm font-medium text-paper">THOTH Assistant</div><div className="text-[10px] text-muted">Local market intelligence</div></div><select aria-label="Assistant model" value={model} onChange={(e)=>{setModel(e.target.value);void invoke("assistant_update_setting",{key:"assistant_model_id",value:e.target.value}).catch((reason)=>setError(String(reason)));}} className="max-w-[150px] rounded border border-line bg-[#101411] px-2 py-1 text-[10px] text-paper">{models.map((item)=><option key={item.id} value={item.id}>{item.id}</option>)}</select><button title="New conversation" onClick={start} className="rounded border border-line px-2 py-1 text-xs text-paper">New</button>{!full&&<button aria-label="Expand assistant" onClick={onExpand} className="text-muted"><ArrowUpRight size={16}/></button>}{!full&&<button aria-label="Close assistant" onClick={onClose} className="text-muted"><X size={16}/></button>}</header>
+    <div data-testid="tool-capability-status" aria-live="polite" className={`flex flex-wrap items-center justify-between gap-2 border-b px-4 py-2 text-[10px] ${toolCapability?.toolCallingSupported ? "border-moss/20 bg-moss/[0.04] text-moss" : "border-amber-800/30 bg-amber-950/10 text-amber-100"}`}>
+      <span>{!toolCapabilityLoaded ? "Checking saved tool-calling compatibility…" : toolCapability?.toolCallingSupported ? "Market-data tools are ready for this model." : toolCapability ? "This model did not pass the tool-calling test. Chat remains text-only; market facts will not be guessed." : "Market-data tools are not verified for this model. Test tool calling to enable local market lookups."}</span>
+      {toolCapabilityLoaded && !toolCapability?.toolCallingSupported && <button type="button" onClick={()=>void testToolCalling()} disabled={testingTools||!model} className="rounded border border-current/30 px-2 py-1 disabled:opacity-60">{testingTools?"Testing tool calling…":"Test tool calling"}</button>}
+    </div>
     <div className="flex items-center gap-2 border-b border-line px-4 py-2"><select aria-label="Conversation history" value={conversationId} onChange={(e)=>setConversationId(e.target.value)} className="min-w-0 flex-1 bg-transparent text-xs text-paper"><option value="">Select conversation</option>{conversations.map((row)=><option key={row.conversationId} value={row.conversationId}>{row.title}</option>)}</select><button onClick={()=>void renameConversation()} disabled={!conversationId} className="text-[10px] text-muted disabled:opacity-40">Rename</button><button onClick={()=>void exportConversation()} disabled={!conversationId} className="text-[10px] text-muted disabled:opacity-40">Export</button><button onClick={()=>void deleteConversation()} disabled={!conversationId} className="text-[10px] text-muted disabled:opacity-40">Delete</button><button onClick={()=>{if(window.confirm("Clear all saved assistant conversations and retained recordings?"))void invoke("assistant_clear_history").then(()=>{setConversations([]);setMessages([]);return newConversation();});}} className="text-[10px] text-muted">Clear all</button></div>
     <div className="flex-1 space-y-3 overflow-y-auto p-4" aria-live="polite">{messages.map((message)=><article key={message.messageId} className={`rounded-xl p-3 text-xs leading-relaxed ${message.role==="user"?"ml-8 bg-moss/10 text-paper":"mr-3 border border-line bg-[#101411] text-[#d3dbd4]"}`}><div className="mb-1 text-[9px] uppercase tracking-wider text-muted">{message.role==="tool"?`Retrieved result · ${message.toolName}`:message.role==="assistant"?"THOTH assistant":"You"}</div>{message.role==="tool"?<ToolResultCard serialized={message.toolDataJson} fallback={message.content}/>:message.content}{message.role==="assistant"&&message.messageId!=="streaming"&&<button aria-label="Play response" onClick={()=>void speak(message.content)} className="ml-2 inline-flex text-moss"><Volume2 size={14}/></button>}</article>)}{activeTool&&<div className="rounded-lg border border-moss/20 bg-moss/5 p-3 text-[10px] text-moss">{activeTool}</div>}{busy&&!activeTool&&<div className="text-xs text-muted">Thinking with the selected local model…</div>}</div>
     {error&&<div role="alert" className="mx-4 mb-2 rounded border border-rose-900/50 bg-rose-950/20 p-2 text-[10px] text-rose-200">{error}</div>}

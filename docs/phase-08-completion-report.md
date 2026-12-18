@@ -64,3 +64,23 @@ The default Cargo release target contained two old `thoth-mcp.exe` processes tha
 ## Git delivery
 
 The implementation commit is pushed to `origin/feature/phase-08-assistant-voice`. This report records the implementation SHA; it is updated in a follow-up documentation commit. No merge to `main` is included.
+
+## Assistant tool-availability follow-up
+
+Review of the reported refusals found that `assistant_model_capabilities` had no saved compatibility result for the selected Qwen model. Since THOTH only supplies market tools to models that pass the in-app probe, the model received a text-only request and incorrectly answered as though THOTH could not access local market data. The market database itself contained recent currency observations; the assistant had not been granted tools for that request.
+
+The Assistant now displays whether tool support is loading, unverified, unavailable, or ready for the selected model, and offers a one-click compatibility test when needed. Text-only context now explains the compatibility limitation and directs the model not to claim the product lacks local data access or to guess market facts.
+
+Follow-up verification:
+
+| Check | Result |
+|---|---|
+| `npm test` | Passed: 7 files, 14 tests |
+| `npm run build` | Passed; Vite reports an 835.14 kB minified JavaScript chunk advisory (500 kB threshold) |
+| `cargo +1.88.0 test --all-targets --offline -- --test-threads=1` | Passed: 66 library tests and 2 MCP transport integration tests; no failures |
+| `cargo +1.88.0 check --all-targets --offline` | Passed |
+| `cargo fmt --all -- --check` | Passed with installed stable formatter |
+| Windows Tauri development build | Compiled and launched successfully; in-app probe and end-to-end market question were not completed in this follow-up session |
+| `git diff --check` | Passed |
+
+The desktop run confirmed the selected league has collected currency data (for example, 21.94 Chaos Orbs per Divine Orb, observed at 2026/12/18 07:35:34). No collection or database mutation was triggered by the diagnosis. The capability probe remains available in the Assistant UI so the user can enable tools for the selected model when Lemonade is reachable.

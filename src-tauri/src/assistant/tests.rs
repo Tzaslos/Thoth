@@ -35,13 +35,22 @@ fn assistant_registry_contains_only_approved_read_tools() {
 #[test]
 fn assistant_context_is_bounded_and_omits_tool_hidden_fields() {
     let messages = Vec::new();
-    let context = context::build_messages(&messages, 16_000);
+    let context = context::build_messages(&messages, 16_000, true);
     assert_eq!(context.len(), 1);
     assert_eq!(context[0]["role"], "system");
     assert!(context[0]["content"]
         .as_str()
         .unwrap()
         .contains("Never invent missing values"));
+}
+
+#[test]
+fn text_only_context_explains_unverified_tools_without_claiming_they_do_not_exist() {
+    let context = context::build_messages(&[], 16_000, false);
+    let prompt = context[0]["content"].as_str().unwrap();
+    assert!(prompt.contains("has not passed THOTH's tool-calling compatibility test"));
+    assert!(prompt.contains("Do not claim THOTH has no market-data tools"));
+    assert!(prompt.contains("Never guess or invent current or historical market data"));
 }
 
 #[test]

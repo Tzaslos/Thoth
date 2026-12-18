@@ -557,7 +557,7 @@ impl AssistantService {
                     "assistant request was cancelled".into(),
                 ));
             }
-            let messages = context::build_messages(&history, context_limit);
+            let messages = context::build_messages(&history, context_limit, tool_enabled);
             let tools = if tool_count >= MAX_TOOL_CALLS {
                 None
             } else {

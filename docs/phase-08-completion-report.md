@@ -84,3 +84,13 @@ Follow-up verification:
 | `git diff --check` | Passed |
 
 The desktop run confirmed the selected league has collected currency data (for example, 21.94 Chaos Orbs per Divine Orb, observed at 2026/12/18 07:35:34). No collection or database mutation was triggered by the diagnosis. The capability probe remains available in the Assistant UI so the user can enable tools for the selected model when Lemonade is reachable.
+
+### Streaming error diagnostics
+
+A subsequent runtime log showed the collection cycle had completed before a later assistant request failed. The Lemonade SSE parser previously replaced provider error events with a generic message. It now surfaces the provider's message, bounded to 400 characters, and uses an explicit fallback if the event has no message. This distinguishes assistant-stream failures from collection failures and makes the next diagnosis actionable.
+
+| Check | Result |
+|---|---|
+| `cargo +1.88.0 test --all-targets --offline -- --test-threads=1` | Passed: 68 library tests and 2 MCP transport integration tests; no failures |
+| `cargo +1.88.0 check --all-targets --offline` | Passed |
+| `cargo fmt --all -- --check` | Passed with installed stable formatter |

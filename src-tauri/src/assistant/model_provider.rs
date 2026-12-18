@@ -261,10 +261,8 @@ impl LemonadeClient {
                         }
                     }
                 }
-                if event.get("error").is_some() {
-                    return Err(AppError::Collection(
-                        "local AI returned an error during streaming".into(),
-                    ));
+                if let Some(error) = event.get("error") {
+                    return Err(AppError::Collection(format_provider_error(error)));
                 }
             }
             if done {
@@ -297,6 +295,22 @@ impl LemonadeClient {
         }
         let response = request.send().await.map_err(connection_error)?;
         response_json(response).await
+    }
+}
+
+fn format_provider_error(error: &Value) -> String {
+    let detail = error
+        .get("message")
+        .and_then(Value::as_str)
+        .or_else(|| error.as_str())
+        .map(str::trim)
+        .filter(|message| !message.is_empty());
+    match detail {
+        Some(message) => {
+            let truncated = message.chars().take(400).collect::<String>();
+            format!("local AI streaming error: {truncated}")
+        }
+        None => "local AI returned an error during streaming (no provider message)".into(),
     }
 }
 
@@ -363,4 +377,34 @@ fn connection_error(_: reqwest::Error) -> AppError {
 
 fn cancelled_error() -> AppError {
     AppError::Collection("assistant request was cancelled".into())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::format_provider_error;
+    use serde_json::json;
+
+    #[test]
+    fn streaming_error_includes_bounded_provider_message() {
+        let error = format_provider_error(&json!({"message":"model backend is unavailable"}));
+        assert_eq!(
+            error,
+            "local AI streaming error: model backend is unavailable"
+        );
+    }
+
+    #[test]
+    fn streaming_error_without_message_stays_actionable_and_bounded() {
+        let error = format_provider_error(&json!({"type":"internal_error"}));
+        assert_eq!(
+            error,
+            "local AI returned an error during streaming (no provider message)"
+        );
+
+        let long = format_provider_error(&json!({"message":"x".repeat(500)}));
+        assert_eq!(
+            long.chars().count(),
+            "local AI streaming error: ".len() + 400
+        );
+    }
 }

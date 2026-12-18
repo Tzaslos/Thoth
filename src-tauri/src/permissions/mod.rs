@@ -21,6 +21,9 @@ pub const PERMISSIONS: &[&str] = &[
     "market.refresh",
     "sources.read",
     "collection.status.read",
+    "watchlist.read",
+    "watchlist.write",
+    "watchlist.analytics.read",
 ];
 
 #[derive(Debug, Clone, Serialize)]

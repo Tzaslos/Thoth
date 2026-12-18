@@ -17,6 +17,7 @@ use rmcp::{
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
+use sqlx::Row;
 use tokio_util::sync::CancellationToken;
 
 use crate::{
@@ -187,6 +188,110 @@ struct MarketRefreshInput {
     category_ids: Option<Vec<String>>,
     #[serde(default)]
     approval_id: Option<String>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+struct WatchlistGetInput {
+    watchlist_id: String,
+    #[serde(default)]
+    league_id: Option<String>,
+    #[serde(default)]
+    currency_id: Option<String>,
+    #[serde(default)]
+    from: Option<i64>,
+    #[serde(default)]
+    to: Option<i64>,
+    #[serde(default)]
+    membership_mode: Option<String>,
+}
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+struct WatchlistManageInput {
+    operation: String,
+    #[serde(default)]
+    watchlist_id: Option<String>,
+    #[serde(default)]
+    name: Option<String>,
+    #[serde(default)]
+    description: Option<String>,
+    #[serde(default)]
+    currency_id: Option<String>,
+    #[serde(default)]
+    notes: Option<String>,
+}
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+struct WatchlistItemManageInput {
+    operation: String,
+    watchlist_id: String,
+    #[serde(default)]
+    target_watchlist_id: Option<String>,
+    #[serde(default)]
+    entry_id: Option<String>,
+    #[serde(default)]
+    item_id: Option<String>,
+    #[serde(default)]
+    league_id: Option<String>,
+    #[serde(default)]
+    category_id: Option<String>,
+    #[serde(default)]
+    notes: Option<String>,
+    #[serde(default)]
+    target_price: Option<f64>,
+    #[serde(default)]
+    target_currency_id: Option<String>,
+    #[serde(default)]
+    enabled: Option<bool>,
+}
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+struct AlertsInput {
+    #[serde(default)]
+    watchlist_id: Option<String>,
+    #[serde(default)]
+    unacknowledged_only: Option<bool>,
+    #[serde(default)]
+    limit: Option<u32>,
+}
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+struct AcknowledgeAlertsInput {
+    event_ids: Vec<String>,
+}
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+struct AlertRuleInput {
+    #[serde(default)]
+    operation: Option<String>,
+    #[serde(default)]
+    rule_id: Option<String>,
+    #[serde(default)]
+    entry_id: Option<String>,
+    #[serde(default)]
+    rule_type: Option<String>,
+    #[serde(default)]
+    threshold_value: Option<f64>,
+    #[serde(default)]
+    currency_id: Option<String>,
+    #[serde(default)]
+    comparison_window_days: Option<u32>,
+    #[serde(default)]
+    enabled: Option<bool>,
+}
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+struct CompareItem {
+    item_id: String,
+    league_id: String,
+    category_id: String,
+}
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+struct CompareItemsInput {
+    items: Vec<CompareItem>,
+    #[serde(default)]
+    currency_id: Option<String>,
 }
 
 #[tool_router]
@@ -743,6 +848,561 @@ impl McpServer {
             .map_err(database_error)?
             .ok_or_else(|| invalid("the item was not found in local market data"))
     }
+
+    #[tool(description = "List local watchlists and summary counts. Requires watchlist.read.")]
+    async fn list_watchlists(
+        &self,
+        context: RequestContext<rmcp::RoleServer>,
+    ) -> Result<Json<ToolOutput>, McpError> {
+        self.require(&context, "watchlist.read").await?;
+        let data = crate::watchlists::WatchlistService::new(self.database.clone())
+            .list(true)
+            .await
+            .map_err(database_error)?;
+        Ok(output(data, None, "available"))
+    }
+
+    #[tool(
+        description = "Read a watchlist and its current entry valuations. Requires watchlist.read."
+    )]
+    async fn get_watchlist(
+        &self,
+        Parameters(input): Parameters<WatchlistGetInput>,
+        context: RequestContext<rmcp::RoleServer>,
+    ) -> Result<Json<ToolOutput>, McpError> {
+        self.require(&context, "watchlist.read").await?;
+        validate_identifier(&input.watchlist_id, "watchlistId")?;
+        let service = crate::watchlists::WatchlistService::new(self.database.clone());
+        let data = service
+            .entries(
+                &input.watchlist_id,
+                input.league_id.as_deref(),
+                input.currency_id.as_deref(),
+                false,
+            )
+            .await
+            .map_err(database_error)?;
+        let summary = service
+            .list(true)
+            .await
+            .map_err(database_error)?
+            .into_iter()
+            .find(|row| row.watchlist_id == input.watchlist_id)
+            .ok_or_else(|| invalid("watchlistId was not found"))?;
+        Ok(output(
+            json!({"watchlist":summary,"entries":data}),
+            None,
+            "available",
+        ))
+    }
+
+    #[tool(
+        description = "Create, rename, archive, restore or delete a watchlist. Requires watchlist.write. Delete is soft and preserves historical data."
+    )]
+    async fn manage_watchlist(
+        &self,
+        Parameters(input): Parameters<WatchlistManageInput>,
+        context: RequestContext<rmcp::RoleServer>,
+    ) -> Result<Json<ToolOutput>, McpError> {
+        let identity = self.require(&context, "watchlist.write").await?;
+        let service = crate::watchlists::WatchlistService::new(self.database.clone());
+        let result = match input.operation.as_str() {
+            "create" => service
+                .create(
+                    input.name.as_deref().unwrap_or(""),
+                    input.description.as_deref(),
+                    input.currency_id.as_deref(),
+                    input.notes.as_deref(),
+                    Some(&identity.client_id),
+                    &identity.transport,
+                )
+                .await
+                .map(|id| json!({"watchlistId":id})),
+            "rename" | "update" | "archive" | "restore" | "delete" => {
+                let id = input
+                    .watchlist_id
+                    .as_deref()
+                    .ok_or_else(|| invalid("watchlistId is required"))?;
+                service
+                    .update(
+                        id,
+                        input.name.as_deref(),
+                        input.description.as_deref(),
+                        input.currency_id.as_deref(),
+                        input.notes.as_deref(),
+                        match input.operation.as_str() {
+                            "archive" => Some(true),
+                            "restore" => Some(false),
+                            _ => None,
+                        },
+                        input.operation == "delete",
+                        Some(&identity.client_id),
+                        &identity.transport,
+                    )
+                    .await
+                    .map(|_| json!({"watchlistId":id,"status":"updated"}))
+            }
+            _ => {
+                return Err(invalid(
+                    "operation must be create, rename, update, archive, restore or delete",
+                ))
+            }
+        }
+        .map_err(database_error)?;
+        Ok(output(result, None, "available"))
+    }
+
+    #[tool(
+        description = "Add or remove an item in a watchlist using stable local IDs. Requires watchlist.write."
+    )]
+    async fn manage_watchlist_item(
+        &self,
+        Parameters(input): Parameters<WatchlistItemManageInput>,
+        context: RequestContext<rmcp::RoleServer>,
+    ) -> Result<Json<ToolOutput>, McpError> {
+        let identity = self.require(&context, "watchlist.write").await?;
+        let service = crate::watchlists::WatchlistService::new(self.database.clone());
+        match input.operation.as_str() {
+            "add" => {
+                let id = service
+                    .add_entry(
+                        &input.watchlist_id,
+                        &input
+                            .item_id
+                            .as_deref()
+                            .ok_or_else(|| invalid("itemId required"))?,
+                        &input
+                            .league_id
+                            .as_deref()
+                            .ok_or_else(|| invalid("leagueId required"))?,
+                        &input
+                            .category_id
+                            .as_deref()
+                            .ok_or_else(|| invalid("categoryId required"))?,
+                        input.notes.as_deref(),
+                        input.target_price,
+                        input.target_currency_id.as_deref(),
+                        None,
+                        Some(&identity.client_id),
+                        &identity.transport,
+                    )
+                    .await
+                    .map_err(database_error)?;
+                Ok(output(json!({"entryId":id}), None, "available"))
+            }
+            "remove" => {
+                let entry = input
+                    .entry_id
+                    .as_deref()
+                    .ok_or_else(|| invalid("entryId required"))?;
+                service
+                    .edit_entry(
+                        entry,
+                        None,
+                        None,
+                        None,
+                        None,
+                        true,
+                        Some(&identity.client_id),
+                        &identity.transport,
+                    )
+                    .await
+                    .map_err(database_error)?;
+                Ok(output(
+                    json!({"entryId":entry,"removed":true}),
+                    None,
+                    "available",
+                ))
+            }
+            "move" | "copy" => {
+                let entry = input
+                    .entry_id
+                    .as_deref()
+                    .ok_or_else(|| invalid("entryId required"))?;
+                let target = input
+                    .target_watchlist_id
+                    .as_deref()
+                    .ok_or_else(|| invalid("targetWatchlistId required"))?;
+                let id = service
+                    .transfer_entry(
+                        entry,
+                        target,
+                        input.operation == "copy",
+                        Some(&identity.client_id),
+                        &identity.transport,
+                    )
+                    .await
+                    .map_err(database_error)?;
+                Ok(output(
+                    json!({"entryId":id,"operation":input.operation}),
+                    None,
+                    "available",
+                ))
+            }
+            "update" => {
+                let entry = input
+                    .entry_id
+                    .as_deref()
+                    .ok_or_else(|| invalid("entryId required"))?;
+                service
+                    .edit_entry(
+                        entry,
+                        input.notes.as_deref(),
+                        input.target_price.map(Some),
+                        input.target_currency_id.as_deref().map(Some),
+                        input.enabled,
+                        false,
+                        Some(&identity.client_id),
+                        &identity.transport,
+                    )
+                    .await
+                    .map_err(database_error)?;
+                Ok(output(
+                    json!({"entryId":entry,"updated":true}),
+                    None,
+                    "available",
+                ))
+            }
+            _ => Err(invalid(
+                "operation must be add, remove, update, move or copy",
+            )),
+        }
+    }
+
+    #[tool(
+        description = "Return watchlist entry valuation coverage. Requires watchlist.analytics.read."
+    )]
+    async fn get_watchlist_analytics(
+        &self,
+        Parameters(input): Parameters<WatchlistGetInput>,
+        context: RequestContext<rmcp::RoleServer>,
+    ) -> Result<Json<ToolOutput>, McpError> {
+        self.require(&context, "watchlist.analytics.read").await?;
+        let service = crate::watchlists::WatchlistService::new(self.database.clone());
+        let summary = service
+            .current_analytics(
+                &input.watchlist_id,
+                input.league_id.as_deref(),
+                input.currency_id.as_deref(),
+            )
+            .await
+            .map_err(database_error)?;
+        let history = if let (Some(from), Some(to), Some(league), Some(currency)) = (
+            input.from,
+            input.to,
+            input.league_id.as_deref(),
+            input.currency_id.as_deref(),
+        ) {
+            service
+                .historical_analytics(
+                    &input.watchlist_id,
+                    league,
+                    currency,
+                    from,
+                    to,
+                    input
+                        .membership_mode
+                        .as_deref()
+                        .unwrap_or("historicalMembership"),
+                )
+                .await
+                .map_err(database_error)?
+        } else {
+            Vec::new()
+        };
+        Ok(output(
+            json!({"summary":summary,"historicalPerformance":history,"membershipMode":input.membership_mode,"measurementPeriod":{"from":input.from,"to":input.to}}),
+            None,
+            "available",
+        ))
+    }
+
+    #[tool(
+        description = "List price alert events, including unacknowledged alerts. Requires watchlist.read."
+    )]
+    async fn get_price_alerts(
+        &self,
+        Parameters(input): Parameters<AlertsInput>,
+        context: RequestContext<rmcp::RoleServer>,
+    ) -> Result<Json<ToolOutput>, McpError> {
+        self.require(&context, "watchlist.read").await?;
+        let service = crate::watchlists::WatchlistService::new(self.database.clone());
+        let rules = service
+            .alert_rules(input.watchlist_id.as_deref())
+            .await
+            .map_err(database_error)?;
+        let events = service
+            .alert_events(
+                input.watchlist_id.as_deref(),
+                input.unacknowledged_only.unwrap_or(false),
+                input.limit.unwrap_or(100),
+            )
+            .await
+            .map_err(database_error)?;
+        Ok(output(
+            json!({"rules":rules,"events":events}),
+            None,
+            "available",
+        ))
+    }
+
+    #[tool(description = "Acknowledge selected alert events. Requires watchlist.write.")]
+    async fn acknowledge_price_alert(
+        &self,
+        Parameters(input): Parameters<AcknowledgeAlertsInput>,
+        context: RequestContext<rmcp::RoleServer>,
+    ) -> Result<Json<ToolOutput>, McpError> {
+        let identity = self.require(&context, "watchlist.write").await?;
+        if input.event_ids.is_empty() || input.event_ids.len() > 100 {
+            return Err(invalid("provide between 1 and 100 event IDs"));
+        }
+        crate::watchlists::WatchlistService::new(self.database.clone())
+            .acknowledge(
+                &input.event_ids,
+                Some(&identity.client_id),
+                &identity.transport,
+            )
+            .await
+            .map_err(database_error)?;
+        Ok(output(
+            json!({"acknowledged":input.event_ids.len()}),
+            None,
+            "available",
+        ))
+    }
+
+    #[tool(
+        description = "Create a price alert rule for a tracked entry. Requires watchlist.write."
+    )]
+    async fn manage_price_alert(
+        &self,
+        Parameters(input): Parameters<AlertRuleInput>,
+        context: RequestContext<rmcp::RoleServer>,
+    ) -> Result<Json<ToolOutput>, McpError> {
+        let identity = self.require(&context, "watchlist.write").await?;
+        let service = crate::watchlists::WatchlistService::new(self.database.clone());
+        match input.operation.as_deref().unwrap_or("create") {
+            "create" => {
+                let id = service
+                    .create_rule(
+                        input.entry_id.as_deref().unwrap_or(""),
+                        input.rule_type.as_deref().unwrap_or(""),
+                        input.threshold_value.unwrap_or(f64::NAN),
+                        input.currency_id.as_deref(),
+                        input.comparison_window_days,
+                        Some(&identity.client_id),
+                        &identity.transport,
+                    )
+                    .await
+                    .map_err(database_error)?;
+                Ok(output(json!({"ruleId":id}), None, "available"))
+            }
+            "update" | "enable" | "disable" | "delete" => {
+                let id = input
+                    .rule_id
+                    .as_deref()
+                    .ok_or_else(|| invalid("ruleId is required"))?;
+                service
+                    .update_rule(
+                        id,
+                        if input.operation.as_deref() == Some("enable") {
+                            Some(true)
+                        } else if input.operation.as_deref() == Some("disable") {
+                            Some(false)
+                        } else {
+                            input.enabled
+                        },
+                        input.operation.as_deref() == Some("delete"),
+                        input.threshold_value,
+                        input.currency_id.as_deref(),
+                        input.comparison_window_days,
+                        Some(&identity.client_id),
+                        &identity.transport,
+                    )
+                    .await
+                    .map_err(database_error)?;
+                Ok(output(
+                    json!({"ruleId":id,"status":"updated"}),
+                    None,
+                    "available",
+                ))
+            }
+            _ => Err(invalid(
+                "operation must be create, update, enable, disable or delete",
+            )),
+        }
+    }
+
+    #[tool(
+        description = "Compare up to 10 locally collected items in a selected common currency. Requires market.analytics.read."
+    )]
+    async fn compare_market_items(
+        &self,
+        Parameters(input): Parameters<CompareItemsInput>,
+        context: RequestContext<rmcp::RoleServer>,
+    ) -> Result<Json<ToolOutput>, McpError> {
+        self.require(&context, "market.analytics.read").await?;
+        if input.items.is_empty() || input.items.len() > 10 {
+            return Err(invalid("select between 1 and 10 items"));
+        }
+        let mut rows = Vec::new();
+        for item in input.items {
+            let valuation = self
+                .current_valuation(
+                    &item.item_id,
+                    &item.league_id,
+                    &item.category_id,
+                    input.currency_id.as_deref(),
+                )
+                .await?;
+            let analytics = self
+                .analytics
+                .item_analytics(&item.item_id, &item.league_id, &item.category_id, 30, 7)
+                .await
+                .map_err(database_error)?;
+            rows.push(json!({"valuation":valuation,"analytics":analytics}));
+        }
+        Ok(output(rows, None, "available"))
+    }
+
+    #[tool(
+        description = "Summarize collected category counts and current price coverage. Requires market.analytics.read."
+    )]
+    async fn get_category_analytics(
+        &self,
+        Parameters(input): Parameters<LeagueInput>,
+        context: RequestContext<rmcp::RoleServer>,
+    ) -> Result<Json<ToolOutput>, McpError> {
+        self.require(&context, "market.analytics.read").await?;
+        validate_identifier(&input.league_id, "leagueId")?;
+        let categories=sqlx::query("SELECT category_id,display_name FROM market_categories WHERE collection_type='stash' ORDER BY display_name").fetch_all(&self.database.pool).await.map_err(|e|database_error(e.into()))?;
+        let mut data = Vec::new();
+        let now = now_seconds();
+        for category in categories {
+            let id: String = category
+                .try_get("category_id")
+                .map_err(|e| database_error(e.into()))?;
+            let name: String = category
+                .try_get("display_name")
+                .map_err(|e| database_error(e.into()))?;
+            let current=sqlx::query("SELECT item_id,primary_value,reference_currency,CAST(strftime('%s',observed_at) AS INTEGER) observed_at FROM current_market_prices WHERE league_id=? AND category_id=?").bind(&input.league_id).bind(&id).fetch_all(&self.database.pool).await.map_err(|e|database_error(e.into()))?;
+            let history=sqlx::query("SELECT item_id,primary_value,reference_currency,source_observed_at FROM market_price_snapshots WHERE league_id=? AND category_id=? ORDER BY source_observed_at DESC LIMIT 20000").bind(&input.league_id).bind(&id).fetch_all(&self.database.pool).await.map_err(|e|database_error(e.into()))?;
+            let mut by_item =
+                std::collections::HashMap::<String, Vec<(i64, f64, Option<String>)>>::new();
+            for row in history {
+                let item: String = row
+                    .try_get("item_id")
+                    .map_err(|e| database_error(e.into()))?;
+                let at: i64 = row
+                    .try_get("source_observed_at")
+                    .map_err(|e| database_error(e.into()))?;
+                let value: f64 = row
+                    .try_get("primary_value")
+                    .map_err(|e| database_error(e.into()))?;
+                let currency: Option<String> = row
+                    .try_get("reference_currency")
+                    .map_err(|e| database_error(e.into()))?;
+                by_item.entry(item).or_default().push((at, value, currency));
+            }
+            let mut refs = std::collections::HashSet::new();
+            let mut valid_values = Vec::new();
+            let mut movements = Vec::<(String, String, f64, i64)>::new();
+            let mut latest = None;
+            let mut valid_count = 0usize;
+            for row in &current {
+                let item: String = row
+                    .try_get("item_id")
+                    .map_err(|e| database_error(e.into()))?;
+                let value: f64 = row
+                    .try_get("primary_value")
+                    .map_err(|e| database_error(e.into()))?;
+                let currency: Option<String> = row
+                    .try_get("reference_currency")
+                    .map_err(|e| database_error(e.into()))?;
+                let at: i64 = row
+                    .try_get("observed_at")
+                    .map_err(|e| database_error(e.into()))?;
+                latest = Some(latest.map_or(at, |old: i64| old.max(at)));
+                if value.is_finite() && value >= 0.0 {
+                    valid_count += 1;
+                    if let Some(c) = currency.as_ref() {
+                        refs.insert(c.clone());
+                    }
+                    valid_values.push((value, currency.clone()));
+                }
+                if let Some(records) = by_item.get_mut(&item) {
+                    records.sort_by_key(|x| x.0);
+                    if records.len() >= 2 {
+                        let newest = records.last().unwrap();
+                        if newest.1.is_finite() && newest.1 >= 0.0 {
+                            let cutoff = newest.0 - 7 * 86400;
+                            let baseline = records.iter().rev().find(|(t, v, c)| {
+                                *t <= cutoff
+                                    && *t >= cutoff - 86400
+                                    && v.is_finite()
+                                    && *v > 0.0
+                                    && *c == currency
+                            });
+                            if let Some((_, base, _)) = baseline {
+                                let movement = (newest.1 - base) / base * 100.0;
+                                if movement.is_finite() {
+                                    movements.push((
+                                        item.clone(),
+                                        name.clone(),
+                                        movement,
+                                        records.len() as i64,
+                                    ));
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            let item_count = current.len();
+            let history_count = by_item.values().filter(|rows| !rows.is_empty()).count();
+            let denomination = if refs.len() == 1
+                && valid_values
+                    .iter()
+                    .all(|(_, currency)| currency.as_ref() == refs.iter().next())
+            {
+                refs.iter().next().cloned()
+            } else {
+                None
+            };
+            valid_values.sort_by(|a, b| a.0.total_cmp(&b.0));
+            let median = if denomination.is_some() && valid_values.len() > 0 {
+                let n = valid_values.len();
+                Some(if n % 2 == 1 {
+                    valid_values[n / 2].0
+                } else {
+                    (valid_values[n / 2 - 1].0 + valid_values[n / 2].0) / 2.0
+                })
+            } else {
+                None
+            };
+            let avg = if movements.len() >= 2 {
+                Some(movements.iter().map(|x| x.2).sum::<f64>() / movements.len() as f64)
+            } else {
+                None
+            };
+            movements.sort_by(|a, b| a.2.total_cmp(&b.2));
+            let lowest = if movements.len() >= 2 {
+                movements.iter().filter(|x|x.2<0.0).min_by(|a,b|a.2.total_cmp(&b.2)).map(|x|json!({"itemId":x.0,"itemName":x.1,"percentageChange":x.2,"observationCount":x.3}))
+            } else {
+                None
+            };
+            let highest = if movements.len() >= 2 {
+                movements.iter().filter(|x|x.2>0.0).max_by(|a,b|a.2.total_cmp(&b.2)).map(|x|json!({"itemId":x.0,"itemName":x.1,"percentageChange":x.2,"observationCount":x.3}))
+            } else {
+                None
+            };
+            let freshness = latest
+                .map(|at| if now - at <= 86400 { "fresh" } else { "stale" })
+                .unwrap_or("unavailable");
+            data.push(json!({"categoryId":id,"name":name,"collectedItems":item_count,"itemsWithHistory":history_count,"validValuations":valid_count,"denomination":denomination,"medianValuation":median,"averagePercentageMovement":avg,"highestPositiveMover":highest,"highestNegativeMover":lowest,"movementRankingCount":movements.len(),"latestObservationAt":latest,"freshness":freshness,"historySnapshotLimit":20000}));
+        }
+        Ok(output(data, None, "available"))
+    }
 }
 
 #[tool_handler(router = self.tool_router)]
@@ -755,7 +1415,7 @@ impl ServerHandler for McpServer {
                 .build(),
         )
         .with_server_info(Implementation::new("thoth-mcp", env!("CARGO_PKG_VERSION")))
-        .with_instructions("Read-only access to locally collected THOTH Path of Exile 2 market data. All currency conversions use collected exchange observations.")
+        .with_instructions("Access locally collected THOTH market data and manage local watchlists and alerts through permission-checked, audited tools. Currency conversions use collected exchange observations.")
     }
 
     async fn list_resources(

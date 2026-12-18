@@ -26,6 +26,7 @@ import MarketExplorerPage from "../features/market-explorer/MarketExplorerPage";
 import RetentionSettings from "../features/analytics/RetentionSettings";
 import ValuationPage from "../features/valuation/ValuationPage";
 import SecurityPage from "../features/security/SecurityPage";
+import WatchlistsPage from "../features/watchlists/WatchlistsPage";
 
 type AppInfo = {
   version: string;
@@ -71,8 +72,11 @@ function AppShell() {
   const [leagues, setLeagues] = useState<{ id: string; name: string; active: boolean }[]>([]);
   const [selectedLeague, setSelectedLeague] = useState("");
   const [marketFocus, setMarketFocus] = useState<{ itemId: string; categoryId: string } | null>(null);
+  const [pendingWatchlistItem, setPendingWatchlistItem] = useState<{itemId:string;categoryId:string;itemName:string}|null>(null);
+  const [unacknowledgedWatchlistAlerts, setUnacknowledgedWatchlistAlerts] = useState(0);
 
   useEffect(() => { if (activePage === "Market explorer") setMarketExplorerOpened(true); }, [activePage]);
+  useEffect(() => { let mounted=true;void invoke<{acknowledgedAt:string|null}[]>("get_watchlist_alert_events",{watchlistId:null,unacknowledgedOnly:true,limit:500}).then(rows=>{if(mounted)setUnacknowledgedWatchlistAlerts(rows.length);}).catch(()=>{});return()=>{mounted=false;}; }, []);
 
   useEffect(() => {
     let mounted = true;
@@ -117,6 +121,7 @@ function AppShell() {
                 >
                   <Icon size={16} strokeWidth={1.8} className={selected ? "text-moss" : ""} />
                   <span>{label}</span>
+                  {label === "Watchlists" && unacknowledgedWatchlistAlerts > 0 && <span aria-label={`${unacknowledgedWatchlistAlerts} unacknowledged alerts`} className="ml-auto rounded-full bg-[#bd8351]/20 px-1.5 py-0.5 text-[9px] text-[#e7b47f]">{unacknowledgedWatchlistAlerts}</span>}
                   {label === "Overview" && <span className="ml-auto h-1.5 w-1.5 rounded-full bg-moss" />}
                 </button>
               );
@@ -186,6 +191,8 @@ function AppShell() {
             <AnalyticsPage selectedLeague={selectedLeague} initialItemId={marketFocus?.itemId} initialCategoryId={marketFocus?.categoryId} />
           ) : activePage === "Valuation" ? (
             <ValuationPage selectedLeague={selectedLeague} preferredCurrency={settings.find((setting) => setting.key === "preferred_display_currency")?.value ?? ""} onSave={saveSetting} initialItemId={marketFocus?.itemId} initialCategoryId={marketFocus?.categoryId} />
+          ) : activePage === "Watchlists" ? (
+            <WatchlistsPage selectedLeague={selectedLeague} initialItem={pendingWatchlistItem} onConsumed={() => setPendingWatchlistItem(null)} onAlertCount={setUnacknowledgedWatchlistAlerts} />
           ) : activePage === "Collection" ? (
             <CollectionPage />
           ) : activePage === "MCP Management" || activePage === "Permissions and Network Access" ? (
@@ -194,7 +201,7 @@ function AppShell() {
             <EmptyPage title={activePage} onBack={() => setActivePage("Overview")} />
           )}
           <div className={activePage === "Market explorer" ? "" : "hidden"}>
-            {marketExplorerOpened && <MarketExplorerPage selectedLeague={selectedLeague} preferredCurrency={settings.find((setting) => setting.key === "preferred_display_currency")?.value ?? ""} focusItem={marketFocus} onAnalytics={(itemId, categoryId) => { setMarketFocus({ itemId, categoryId }); setActivePage("Analytics"); }} onValuation={(itemId, categoryId) => { setMarketFocus({ itemId, categoryId }); setActivePage("Valuation"); }} />}
+            {marketExplorerOpened && <MarketExplorerPage selectedLeague={selectedLeague} preferredCurrency={settings.find((setting) => setting.key === "preferred_display_currency")?.value ?? ""} focusItem={marketFocus} onAnalytics={(itemId, categoryId) => { setMarketFocus({ itemId, categoryId }); setActivePage("Analytics"); }} onValuation={(itemId, categoryId) => { setMarketFocus({ itemId, categoryId }); setActivePage("Valuation"); }} onAddToWatchlist={(item)=>{setPendingWatchlistItem(item);setActivePage("Watchlists");}} />}
           </div>
         </div>
       </main>

@@ -495,6 +495,39 @@ impl CollectionService {
             .persist_overview(job_id, &league, &category, &overview, metadata)
             .await
             .map_err(|_| SourceError::Cache)?;
+        if metadata.http_status == 200
+            && !metadata.from_cache
+            && !metadata.not_modified
+            && category.collection_type == "stash"
+        {
+            let alerts = crate::watchlists::WatchlistService::new(self.database.clone());
+            for observation in &overview.observations {
+                if let Err(error) = alerts
+                    .evaluate_new_price(
+                        &observation.item_id,
+                        &league.id,
+                        &category.id,
+                        metadata.source_observed_at,
+                        observation.primary_value,
+                        observation.reference_currency.as_deref(),
+                    )
+                    .await
+                {
+                    tracing::warn!(item_id=%observation.item_id, error=%error, "Watchlist alert evaluation failed after market observation persistence");
+                    let _ = self
+                        .database
+                        .log_collection_event(
+                            Some(job_id),
+                            Some(&league.id),
+                            Some(&category.id),
+                            "watchlist_alert_evaluation",
+                            "failed",
+                            Some("Alert evaluation failed; collection data was retained"),
+                        )
+                        .await;
+                }
+            }
+        }
         self.database
             .log_collection_event(
                 Some(job_id),

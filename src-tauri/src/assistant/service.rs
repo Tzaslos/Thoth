@@ -1360,18 +1360,15 @@ pub(super) fn model_supports_task(labels: &[String], task_type: &str) -> bool {
             .any(|candidate| candidate.eq_ignore_ascii_case(label))
     };
     match task_type {
-        // Lemonade 11.6 advertises tool-calling/chat-transcription labels rather than chat.
-        "chat" => has("chat") || has("tool-calling") || has("chat-transcription"),
-        "tool_calling" => has("tool-calling"),
-        "transcription" => {
-            has("transcription") || has("realtime-transcription") || has("chat-transcription")
-        }
+        "chat" => has("chat"),
+        "tool_calling" => has("chat") && has("tool-calling"),
+        "transcription" => has("transcription"),
         "tts" => has("tts"),
         _ => false,
     }
 }
 
-fn classify_model_failure(message: &str) -> String {
+pub(super) fn classify_model_failure(message: &str) -> String {
     let lower = message.to_ascii_lowercase();
     if lower.contains("device removed")
         || lower.contains("device-removed")
@@ -1388,7 +1385,10 @@ fn classify_model_failure(message: &str) -> String {
         "unsupported".into()
     } else if lower.contains("could not connect") || lower.contains("connection refused") {
         "server_unavailable".into()
-    } else if lower.contains("invalid") || lower.contains("no visible response") {
+    } else if lower.contains("invalid")
+        || lower.contains("no visible response")
+        || lower.contains("empty transcription")
+    {
         "invalid_response".into()
     } else {
         "provider_error".into()

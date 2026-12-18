@@ -110,3 +110,20 @@ The installed Lemonade 11.6.0 service returned six downloaded models. The indivi
 | `cargo fmt --all -- --check` | Passed with the installed stable formatter. Rust 1.88.0 does not have the rustfmt component installed. |
 | Windows Tauri development app | Compiled and launched successfully; the main window rendered. Its normal startup collection completed job 36 with 1,468 records. The app was stopped after review. |
 | `git diff --check` | Passed. |
+
+### Deployment-label and transcription validation correction
+
+Model eligibility now follows the documented labels exactly: `chat` requires `chat`; `tool_calling` requires both `chat` and `tool-calling`; `transcription` requires `transcription`; and `tts` requires `tts`. Both frontend chat selectors, the speech selectors, and the tool-call test affordance use the same checks. The label regression cases cover chat plus tool-calling, tool-calling alone, chat-transcription alone, transcription, realtime-transcription alone, and TTS.
+
+Transcription tests now reject HTTP-success responses with missing or whitespace-only text. The provider error message is retained for failure classification and diagnostics; an empty transcript is classified as an invalid response.
+
+| Check | Result |
+|---|---|
+| `npm test` | Passed: 8 files, 17 tests. |
+| `npm run build` | Passed; Vite reports an 842.77 kB minified JavaScript chunk advisory (500 kB threshold). |
+| `cargo +1.88.0 test --all-targets --offline -- --test-threads=1` | Passed: 74 library tests and 2 MCP transport integration tests. |
+| `cargo +1.88.0 check --all-targets --offline` | Passed. |
+| `cargo fmt --all -- --check` | Passed with the installed stable formatter. Rust 1.88.0 remains unchanged; its rustfmt component is not installed. |
+| Windows Tauri development build | Compiled and launched successfully. |
+| Rust MCP dependency | `rmcp` remains 3.15.0. |
+| `git diff --check` | Passed. |

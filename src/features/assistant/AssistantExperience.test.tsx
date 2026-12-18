@@ -14,13 +14,21 @@ describe("AssistantExperience",()=>{
     const getUserMedia=vi.fn();Object.defineProperty(navigator,"mediaDevices",{configurable:true,value:{getUserMedia}});
     invoke.mockImplementation(async(command:string)=>{
       if(command==="assistant_list_conversations")return [{conversationId:"conversation-1",title:"Market question",messageCount:0}];
-      if(command==="assistant_get_models")return [{id:"local-model",downloaded:true,labels:["tool-calling"]}];
-      if(command==="assistant_get_settings")return [{key:"assistant_model_id",value:"local-model"}];
+      if(command==="assistant_get_models")return [
+        {id:"chat-tool",downloaded:true,labels:["chat","tool-calling"]},
+        {id:"tool-only",downloaded:true,labels:["tool-calling"]},
+        {id:"chat-transcription-only",downloaded:true,labels:["chat-transcription"]},
+        {id:"transcription",downloaded:true,labels:["transcription"]},
+        {id:"realtime-only",downloaded:true,labels:["realtime-transcription"]},
+      ];
+      if(command==="assistant_get_settings")return [{key:"assistant_model_id",value:"chat-tool"}];
       if(command==="assistant_get_messages")return [];
       return null;
     });
     render(<AssistantExperience full visible onExpand={vi.fn()} onClose={vi.fn()}/>);
-    expect(await screen.findByRole("option",{name:"local-model"})).toBeTruthy();
+    expect(await screen.findByRole("option",{name:"chat-tool"})).toBeTruthy();
+    const modelSelect = screen.getByRole("combobox",{name:"Assistant model"}) as HTMLSelectElement;
+    expect(Array.from(modelSelect.options).map((option)=>option.value)).toEqual(["chat-tool"]);
     expect(getUserMedia).not.toHaveBeenCalled();
     expect(screen.getByRole("textbox",{name:"Assistant message"})).toBeTruthy();
   });

@@ -1,7 +1,10 @@
 use super::{
     context,
     model_provider::validate_endpoint,
-    service::{model_from_value, model_supports_task, sanitize_model_metadata, validate_wav},
+    service::{
+        classify_model_failure, model_from_value, model_supports_task, sanitize_model_metadata,
+        validate_wav,
+    },
     tool_registry, AssistantService,
 };
 
@@ -62,12 +65,44 @@ fn discovered_model_metadata_preserves_supported_fields_and_redacts_paths() {
 
 #[test]
 fn model_deployment_capability_filters_are_label_based() {
-    let labels = vec!["tool-calling".to_owned(), "transcription".to_owned()];
-    assert!(model_supports_task(&labels, "chat"));
-    assert!(model_supports_task(&labels, "tool_calling"));
-    assert!(model_supports_task(&labels, "transcription"));
-    assert!(!model_supports_task(&labels, "tts"));
-    assert!(model_supports_task(&["chat".into()], "chat"));
+    let cases: &[(&[&str], bool, bool, bool, bool)] = &[
+        (&["chat", "tool-calling"], true, true, false, false),
+        (&["tool-calling"], false, false, false, false),
+        (&["chat-transcription"], false, false, false, false),
+        (&["transcription"], false, false, true, false),
+        (&["realtime-transcription"], false, false, false, false),
+        (&["tts"], false, false, false, true),
+    ];
+    for (labels, chat, tool_calling, transcription, tts) in cases {
+        let labels = labels
+            .iter()
+            .map(|label| (*label).to_owned())
+            .collect::<Vec<_>>();
+        assert_eq!(model_supports_task(&labels, "chat"), *chat, "{labels:?}");
+        assert_eq!(
+            model_supports_task(&labels, "tool_calling"),
+            *tool_calling,
+            "{labels:?}"
+        );
+        assert_eq!(
+            model_supports_task(&labels, "transcription"),
+            *transcription,
+            "{labels:?}"
+        );
+        assert_eq!(model_supports_task(&labels, "tts"), *tts, "{labels:?}");
+    }
+}
+
+#[test]
+fn transcription_provider_failures_keep_classification_and_empty_text_is_invalid() {
+    assert_eq!(
+        classify_model_failure("local AI returned HTTP 500: device removed"),
+        "device_removed"
+    );
+    assert_eq!(
+        classify_model_failure("Whisper returned empty transcription text"),
+        "invalid_response"
+    );
 }
 
 #[test]

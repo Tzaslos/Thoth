@@ -10,7 +10,7 @@ type Model = { id: string; downloaded: boolean; labels: string[]; recipe?: strin
 type ToolCallingCapability = { modelId: string; toolCallingSupported: boolean; testedAt?: string | null; failureReason?: string | null };
 type AssistantEvent = { requestId: string; conversationId: string; event: string; content?: string; toolName?: string; description?: string; status?: string; result?: unknown; observedAt?: number; qualityStatus?: string };
 
-const isChatModel = (model: Model) => model.downloaded && model.labels.some((label) => ["chat", "tool-calling", "chat-transcription"].includes(label.toLowerCase()));
+const isChatModel = (model: Model) => model.downloaded && model.labels.some((label) => label.toLowerCase() === "chat");
 
 export function AssistantExperience({ full, visible, onExpand, onClose }: { full: boolean; visible:boolean; onExpand: () => void; onClose: () => void }) {
   const [conversations, setConversations] = useState<Conversation[]>([]);

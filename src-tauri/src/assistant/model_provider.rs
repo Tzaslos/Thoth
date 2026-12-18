@@ -100,8 +100,10 @@ impl LemonadeClient {
         let body = response_json(response).await?;
         body.get("text")
             .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|text| !text.is_empty())
             .map(str::to_owned)
-            .ok_or_else(|| AppError::Collection("Whisper returned no transcription text".into()))
+            .ok_or_else(|| AppError::Collection("Whisper returned empty transcription text".into()))
     }
 
     pub async fn get_json(
@@ -494,5 +496,39 @@ mod tests {
         assert_eq!(details["labels"][0], "chat");
         assert_eq!(options["effective"]["llamacpp_backend"], "Vulkan");
         assert_eq!(options["effective"]["llamacpp_device"], "GPU 0");
+    }
+
+    #[tokio::test]
+    async fn successful_transcription_response_with_blank_text_is_rejected() {
+        use std::{
+            io::{Read, Write},
+            net::TcpListener,
+            thread,
+        };
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        let server = thread::spawn(move || {
+            let (mut socket, _) = listener.accept().unwrap();
+            let mut request = [0; 8192];
+            let _ = socket.read(&mut request).unwrap();
+            let body = r#"{"text":"   "}"#;
+            write!(socket, "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}", body.len(), body).unwrap();
+        });
+        let client = LemonadeClient::new().unwrap();
+        let result = client
+            .transcribe_wav(
+                &format!("http://{address}"),
+                "whisper",
+                "auto",
+                vec![0; 46],
+                None,
+                &tokio_util::sync::CancellationToken::new(),
+            )
+            .await;
+        server.join().unwrap();
+        assert!(result
+            .unwrap_err()
+            .to_string()
+            .contains("empty transcription text"));
     }
 }

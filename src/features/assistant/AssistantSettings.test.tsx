@@ -38,6 +38,33 @@ describe("AssistantSettings model selection", () => {
     expect((screen.getByRole("combobox", { name: "Speech generation model" }) as HTMLSelectElement).value).toBe("tts-one");
   });
 
+  it("uses the same strict Lemonade task-label rules as the backend", async () => {
+    const models = [
+      model("chat-tool", ["chat", "tool-calling"]),
+      model("tool-only", ["tool-calling"]),
+      model("chat-transcription-only", ["chat-transcription"]),
+      model("transcription", ["transcription"]),
+      model("realtime-only", ["realtime-transcription"]),
+      model("tts", ["tts"]),
+    ];
+    invoke.mockImplementation(async (command: string) => {
+      if (command === "assistant_get_settings") return settings.map((item) => item.key === "assistant_model_id" ? { ...item, value: "chat-tool" } : item);
+      if (command === "assistant_refresh_models" || command === "assistant_get_models") return models;
+      if (command === "assistant_get_model_details") return { model: models[0], effectiveOptions: null, detailSupported: false, optionsSupported: false };
+      if (command === "assistant_get_model_task_capability") return { modelId: "chat-tool", taskType: "tool_calling", testStatus: null };
+      return null;
+    });
+    render(<AssistantSettings />);
+    const chat = await screen.findByRole("combobox", { name: "Reasoning model" }) as HTMLSelectElement;
+    const transcription = screen.getByRole("combobox", { name: "Speech recognition model" }) as HTMLSelectElement;
+    const tts = screen.getByRole("combobox", { name: "Speech generation model" }) as HTMLSelectElement;
+    const optionValues = (select: HTMLSelectElement) => Array.from(select.options).map((option) => option.value);
+    expect(optionValues(chat)).toEqual(["", "chat-tool"]);
+    expect(optionValues(transcription)).toEqual(["", "transcription"]);
+    expect(optionValues(tts)).toEqual(["", "tts"]);
+    expect(screen.getByRole("button", { name: "Test tool calling" }).hasAttribute("disabled")).toBe(false);
+  });
+
   it("runs transcription and local speech tests only after explicit user actions", async () => {
     const models = [model("chat-one", ["chat"]), model("speech-one", ["transcription"]), model("tts-one", ["tts"])];
     invoke.mockImplementation(async (command: string) => {

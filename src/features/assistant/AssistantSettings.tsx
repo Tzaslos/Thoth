@@ -8,10 +8,11 @@ type Capability = { modelId: string; taskType: string; testStatus?: "passed" | "
 type ModelDetails = { model: Model; effectiveOptions: Record<string, unknown> | null; detailSupported: boolean; optionsSupported: boolean; runtimeOptionsError?: string | null };
 type TtsTest = { capability: Capability; audioBase64: string | null; mimeType: string | null };
 
-function supports(model: Model, task: "chat" | "transcription" | "tts") {
+function supports(model: Model, task: "chat" | "tool_calling" | "transcription" | "tts") {
   const labels = model.labels.map((label) => label.toLowerCase());
-  if (task === "chat") return labels.some((label) => ["chat", "tool-calling", "chat-transcription"].includes(label));
-  if (task === "transcription") return labels.some((label) => ["transcription", "realtime-transcription", "chat-transcription"].includes(label));
+  if (task === "chat") return labels.includes("chat");
+  if (task === "tool_calling") return labels.includes("chat") && labels.includes("tool-calling");
+  if (task === "transcription") return labels.includes("transcription");
   return labels.includes("tts");
 }
 
@@ -131,7 +132,7 @@ export default function AssistantSettings() {
   const field = (key: string, label: string, type = "text", fallback = "") => <label key={key} className="grid gap-1.5 text-[11px] text-[#c5cdc6]"><span>{label}</span><input type={type} value={value(key, fallback)} onChange={(event) => setSettings((current) => current.map((row) => row.key === key ? { ...row, value: event.target.value } : row))} onBlur={(event) => void save(key, event.target.value)} className="h-9 rounded-md border border-line bg-[#121513] px-3 text-[11px] text-paper outline-none" /></label>;
   const toggle = (key: string, label: string) => <label key={key} className="flex items-center gap-2 text-[11px] text-[#c5cdc6]"><input type="checkbox" checked={value(key) === "true"} onChange={(event) => void save(key, String(event.target.checked))} />{label}</label>;
 
-  const modelCard = (task: "chat" | "transcription" | "tts", title: string, taskType: string) => {
+  const modelCard = (task: "chat" | "transcription" | "tts", title: string, taskType: "tool_calling" | "transcription" | "tts") => {
     const modelId = selected[task];
     const model = models.find((entry) => entry.id === modelId);
     const diagnostic = details[modelId];
@@ -145,9 +146,9 @@ export default function AssistantSettings() {
       <div className="grid grid-cols-2 gap-2 text-[10px] text-muted"><span>Download: <b className={model?.downloaded ? "text-moss" : "text-amber-100"}>{model?.downloaded ? "Downloaded" : "Unavailable"}</b></span><span>Recipe: <b className="text-paper">{model?.recipe ?? "Unknown"}</b></span><span>Backend: <b className="text-paper">{runtime.backend}</b></span><span>Device: <b className="text-paper">{runtime.device}</b></span><span className="col-span-2">Supported backends: <b className="text-paper">{model?.supportedBackends?.join(", ") || "Not reported"}</b></span><span className="col-span-2">Labels: <b className="text-paper">{model?.labels.join(", ") || "None reported"}</b></span><span className="col-span-2">Max context / current context: <b className="text-paper">{model?.maxContextWindow ?? "Not reported"} / {model?.contextLength ?? "Not reported"}</b></span></div>
       <p className="m-0 text-[9px] text-muted">Runtime source: {optionsSource}{diagnostic?.runtimeOptionsError ? ` (${diagnostic.runtimeOptionsError})` : ""}{diagnostic?.model.checkpointStatus ? ` · checkpoint ${JSON.stringify(diagnostic.model.checkpointStatus)}` : ""}</p>
       <p className="m-0 text-[9px] text-muted">Individual model endpoint: {diagnostic ? diagnostic.detailSupported ? "available" : "not supported by this Lemonade server" : "checking"}</p>
-      <p className="m-0 text-[10px] text-muted">Advertised: {model && supports(model, task) ? "Yes" : "No"} · Test: {capability?.testStatus ?? "Not tested"}{capability?.testedAt ? ` · ${capability.testedAt}` : ""}</p>
+      <p className="m-0 text-[10px] text-muted">Advertised: {model && supports(model, taskType === "tool_calling" ? "tool_calling" : task) ? "Yes" : "No"} · Test: {capability?.testStatus ?? "Not tested"}{capability?.testedAt ? ` · ${capability.testedAt}` : ""}</p>
       {capability?.failureClassification && <p className="m-0 text-[10px] text-rose-200">Last failure ({capability.failureClassification}): {capability.failureMessage}</p>}
-      {task === "chat" && <button type="button" disabled={!modelId || busyTask !== ""} onClick={() => void testTools()} className="rounded border border-line px-3 py-2 text-[10px] text-paper disabled:opacity-50">{busyTask === "chat" ? "Testing…" : "Test tool calling"}</button>}
+      {task === "chat" && <button type="button" disabled={!modelId || busyTask !== "" || !model || !supports(model, "tool_calling")} onClick={() => void testTools()} className="rounded border border-line px-3 py-2 text-[10px] text-paper disabled:opacity-50">{busyTask === "chat" ? "Testing…" : "Test tool calling"}</button>}
       {task === "transcription" && <><input ref={transcriptionFile} type="file" accept="audio/*,.wav" className="hidden" aria-label="Recording for transcription test" onChange={(event) => { const file = event.target.files?.[0]; if (file) void testTranscription(file); }} /><button type="button" disabled={!modelId || busyTask !== ""} onClick={() => transcriptionFile.current?.click()} className="rounded border border-line px-3 py-2 text-[10px] text-paper disabled:opacity-50">{busyTask === "transcription" ? "Testing…" : "Choose short recording and test"}</button></>}
       {task === "tts" && <button type="button" disabled={!modelId || busyTask !== ""} onClick={() => void testTts()} className="rounded border border-line px-3 py-2 text-[10px] text-paper disabled:opacity-50">{busyTask === "tts" ? "Testing…" : "Test local speech"}</button>}
     </section>;

@@ -1,5 +1,6 @@
 mod analytics;
 mod app;
+mod assistant;
 mod collection;
 mod commands;
 pub mod config;
@@ -11,6 +12,7 @@ mod market_explorer;
 mod mcp;
 mod permissions;
 mod sources;
+mod voice;
 mod watchlists;
 
 pub use mcp::McpMode;
@@ -62,11 +64,19 @@ pub fn run() {
             });
 
             let permissions = permissions::PermissionService::new(database.clone());
+            let assistant = assistant::AssistantService::new(
+                database.clone(),
+                app.path().app_data_dir()?.join("assistant-audio"),
+            )
+            .map_err(|error| std::io::Error::other(error.to_string()))?;
+            let voice = voice::VoiceService::new(database.clone());
             app.manage(app::AppState {
                 config: Arc::new(config),
                 database,
                 collector,
                 permissions,
+                assistant,
+                voice,
             });
 
             tracing::info!(database = %database_path.display(), "THOTH initialized");
@@ -128,7 +138,26 @@ pub fn run() {
             commands::update_watchlist_alert_rule,
             commands::acknowledge_watchlist_alerts,
             commands::create_watchlist_alert_rule,
-            commands::compare_market_items
+            commands::compare_market_items,
+            commands::assistant_get_settings,
+            commands::assistant_update_setting,
+            commands::assistant_store_secret,
+            commands::assistant_remove_secret,
+            commands::assistant_get_models,
+            commands::assistant_test_connection,
+            commands::assistant_test_tool_calling,
+            commands::assistant_get_tool_calling_capability,
+            commands::assistant_list_conversations,
+            commands::assistant_new_conversation,
+            commands::assistant_get_messages,
+            commands::assistant_rename_conversation,
+            commands::assistant_delete_conversation,
+            commands::assistant_clear_history,
+            commands::assistant_send_message,
+            commands::assistant_cancel,
+            commands::assistant_transcribe_wav,
+            commands::assistant_speak,
+            commands::assistant_stop_speech
         ])
         .build(tauri::generate_context!())
         .expect("THOTH desktop runtime failed to initialize");

@@ -1,0 +1,366 @@
+use std::{collections::BTreeMap, net::IpAddr, time::Duration};
+
+use futures_util::StreamExt;
+use reqwest::{header, Client, Response, Url};
+use serde_json::{json, Value};
+use tokio_util::sync::CancellationToken;
+
+use crate::error::AppError;
+
+#[derive(Clone)]
+pub(super) struct LemonadeClient {
+    http: Client,
+}
+
+#[derive(Debug, Clone)]
+pub(super) struct ToolCall {
+    pub id: String,
+    pub name: String,
+    pub arguments: String,
+}
+
+#[derive(Debug, Default)]
+pub(super) struct CompletionTurn {
+    pub content: String,
+    pub tool_calls: Vec<ToolCall>,
+    pub finish_reason: Option<String>,
+}
+
+impl LemonadeClient {
+    pub fn new() -> Result<Self, AppError> {
+        let http = Client::builder()
+            .connect_timeout(Duration::from_secs(5))
+            .timeout(Duration::from_secs(120))
+            .no_proxy()
+            .build()
+            .map_err(|_| AppError::Collection("could not initialize local AI connection".into()))?;
+        Ok(Self { http })
+    }
+
+    pub async fn models(&self, endpoint: &str, api_key: Option<&str>) -> Result<Value, AppError> {
+        self.get_json(endpoint, "/v1/models", api_key).await
+    }
+
+    pub async fn health(&self, endpoint: &str, api_key: Option<&str>) -> Result<Value, AppError> {
+        self.get_json(endpoint, "/api/v1/health", api_key).await
+    }
+
+    pub async fn transcribe_wav(
+        &self,
+        endpoint: &str,
+        model: &str,
+        language: &str,
+        wav: Vec<u8>,
+        api_key: Option<&str>,
+        cancellation: &CancellationToken,
+    ) -> Result<String, AppError> {
+        let boundary = format!("THOTH-{}", uuid::Uuid::new_v4().simple());
+        let mut body = Vec::with_capacity(wav.len().saturating_add(512));
+        append_form_field(&mut body, &boundary, "model", model.as_bytes());
+        if language != "auto" {
+            append_form_field(&mut body, &boundary, "language", language.as_bytes());
+        }
+        body.extend_from_slice(format!("--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"push-to-talk.wav\"\r\nContent-Type: audio/wav\r\n\r\n").as_bytes());
+        body.extend_from_slice(&wav);
+        body.extend_from_slice(format!("\r\n--{boundary}--\r\n").as_bytes());
+        let mut request = self
+            .http
+            .post(api_url(endpoint, "/v1/audio/transcriptions")?)
+            .header(
+                header::CONTENT_TYPE,
+                format!("multipart/form-data; boundary={boundary}"),
+            )
+            .body(body);
+        if let Some(key) = api_key.filter(|key| !key.is_empty()) {
+            request = request.bearer_auth(key);
+        }
+        let response = tokio::select! {
+            _ = cancellation.cancelled() => return Err(cancelled_error()),
+            result = request.send() => result.map_err(connection_error)?,
+        };
+        let body = response_json(response).await?;
+        body.get("text")
+            .and_then(Value::as_str)
+            .map(str::to_owned)
+            .ok_or_else(|| AppError::Collection("Whisper returned no transcription text".into()))
+    }
+
+    pub async fn get_json(
+        &self,
+        endpoint: &str,
+        path: &str,
+        api_key: Option<&str>,
+    ) -> Result<Value, AppError> {
+        let url = api_url(endpoint, path)?;
+        let mut request = self.http.get(url);
+        if let Some(key) = api_key.filter(|key| !key.is_empty()) {
+            request = request.bearer_auth(key);
+        }
+        let response = request.send().await.map_err(connection_error)?;
+        response_json(response).await
+    }
+
+    pub async fn probe_tool_calling(
+        &self,
+        endpoint: &str,
+        model: &str,
+        api_key: Option<&str>,
+    ) -> Result<bool, AppError> {
+        let body = json!({
+            "model": model,
+            "messages": [
+                {"role":"system","content":"Call the provided function once with an empty JSON object. Do not answer in prose."},
+                {"role":"user","content":"Invoke the probe function now."}
+            ],
+            "tools": [{"type":"function","function":{"name":"thoth_tool_probe","description":"A harmless compatibility check; this function has no side effects.","parameters":{"type":"object","properties":{},"additionalProperties":false}}}],
+            "tool_choice":"required",
+            "temperature":0,
+            "max_tokens":64,
+            "stream":false
+        });
+        let response = self
+            .post_json(endpoint, "/v1/chat/completions", body, api_key)
+            .await?;
+        let calls = response
+            .pointer("/choices/0/message/tool_calls")
+            .and_then(Value::as_array);
+        let Some(calls) = calls else {
+            return Ok(false);
+        };
+        Ok(calls.len() == 1
+            && calls[0].pointer("/function/name").and_then(Value::as_str)
+                == Some("thoth_tool_probe")
+            && calls[0]
+                .pointer("/function/arguments")
+                .and_then(Value::as_str)
+                .and_then(|raw| serde_json::from_str::<Value>(raw).ok())
+                .is_some_and(|arguments| arguments.is_object()))
+    }
+
+    pub async fn chat_stream<F>(
+        &self,
+        endpoint: &str,
+        model: &str,
+        messages: &[Value],
+        tools: Option<&[Value]>,
+        temperature: f32,
+        max_tokens: u32,
+        api_key: Option<&str>,
+        cancellation: &CancellationToken,
+        mut on_delta: F,
+    ) -> Result<CompletionTurn, AppError>
+    where
+        F: FnMut(String),
+    {
+        let mut body = json!({
+            "model": model,
+            "messages": messages,
+            "temperature": temperature.clamp(0.0, 2.0),
+            "max_tokens": max_tokens.clamp(1, 8192),
+            "stream": true,
+            "enable_thinking": false
+        });
+        if let Some(tools) = tools {
+            body["tools"] = json!(tools);
+            body["tool_choice"] = json!("auto");
+        }
+        let mut request = self
+            .http
+            .post(api_url(endpoint, "/v1/chat/completions")?)
+            .header(header::ACCEPT, "text/event-stream")
+            .json(&body);
+        if let Some(key) = api_key.filter(|key| !key.is_empty()) {
+            request = request.bearer_auth(key);
+        }
+        let response = tokio::select! {
+            _ = cancellation.cancelled() => return Err(cancelled_error()),
+            result = request.send() => result.map_err(connection_error)?,
+        };
+        let mut stream = response_stream(response).await?.bytes_stream();
+        let mut turn = CompletionTurn::default();
+        let mut calls = BTreeMap::<usize, ToolCall>::new();
+        let mut carry = Vec::<u8>::new();
+        let mut total_stream_bytes = 0usize;
+        loop {
+            let next = tokio::select! {
+                _ = cancellation.cancelled() => return Err(cancelled_error()),
+                next = stream.next() => next,
+            };
+            let Some(chunk) = next else { break };
+            let chunk = chunk
+                .map_err(|_| AppError::Collection("local AI response stream failed".into()))?;
+            total_stream_bytes = total_stream_bytes.saturating_add(chunk.len());
+            if total_stream_bytes > 8 * 1024 * 1024 {
+                return Err(AppError::Collection(
+                    "local AI response exceeded the 8 MB turn limit".into(),
+                ));
+            }
+            carry.extend_from_slice(&chunk);
+            if carry.len() > 512 * 1024 {
+                return Err(AppError::Collection(
+                    "local AI sent an oversized streaming event".into(),
+                ));
+            }
+            let mut done = false;
+            while let Some(newline) = carry.iter().position(|byte| *byte == b'\n') {
+                let mut line = carry.drain(..=newline).collect::<Vec<_>>();
+                if line.last() == Some(&b'\n') {
+                    line.pop();
+                }
+                if line.last() == Some(&b'\r') {
+                    line.pop();
+                }
+                let line = String::from_utf8_lossy(&line);
+                let Some(payload) = line.strip_prefix("data:").map(str::trim) else {
+                    continue;
+                };
+                if payload == "[DONE]" {
+                    done = true;
+                    break;
+                }
+                let Ok(event) = serde_json::from_str::<Value>(payload) else {
+                    continue;
+                };
+                if let Some(choice) = event.pointer("/choices/0") {
+                    if let Some(reason) = choice.get("finish_reason").and_then(Value::as_str) {
+                        turn.finish_reason = Some(reason.to_owned());
+                    }
+                    if let Some(content) = choice.pointer("/delta/content") {
+                        if let Some(text) = content.as_str() {
+                            if !text.is_empty() {
+                                turn.content.push_str(text);
+                                on_delta(text.to_owned());
+                            }
+                        }
+                    }
+                    if let Some(parts) = choice
+                        .pointer("/delta/tool_calls")
+                        .and_then(Value::as_array)
+                    {
+                        for part in parts {
+                            let index =
+                                part.get("index").and_then(Value::as_u64).unwrap_or(0) as usize;
+                            let call = calls.entry(index).or_insert_with(|| ToolCall {
+                                id: String::new(),
+                                name: String::new(),
+                                arguments: String::new(),
+                            });
+                            if let Some(id) = part.get("id").and_then(Value::as_str) {
+                                call.id.push_str(id);
+                            }
+                            if let Some(name) =
+                                part.pointer("/function/name").and_then(Value::as_str)
+                            {
+                                call.name.push_str(name);
+                            }
+                            if let Some(arguments) =
+                                part.pointer("/function/arguments").and_then(Value::as_str)
+                            {
+                                call.arguments.push_str(arguments);
+                            }
+                        }
+                    }
+                }
+                if event.get("error").is_some() {
+                    return Err(AppError::Collection(
+                        "local AI returned an error during streaming".into(),
+                    ));
+                }
+            }
+            if done {
+                break;
+            }
+            if turn.finish_reason.as_deref() == Some("stop")
+                || turn.finish_reason.as_deref() == Some("tool_calls")
+            {
+                // The stream's terminal marker is consumed on the next iteration; keep parsing
+                // the current buffer so the full function arguments are retained.
+            }
+        }
+        if !carry.is_empty() {
+            carry.clear();
+        }
+        turn.tool_calls = calls.into_values().collect();
+        Ok(turn)
+    }
+
+    async fn post_json(
+        &self,
+        endpoint: &str,
+        path: &str,
+        body: Value,
+        api_key: Option<&str>,
+    ) -> Result<Value, AppError> {
+        let mut request = self.http.post(api_url(endpoint, path)?).json(&body);
+        if let Some(key) = api_key.filter(|key| !key.is_empty()) {
+            request = request.bearer_auth(key);
+        }
+        let response = request.send().await.map_err(connection_error)?;
+        response_json(response).await
+    }
+}
+
+pub(super) fn validate_endpoint(endpoint: &str) -> Result<(), AppError> {
+    api_url(endpoint, "/v1/models").map(|_| ())
+}
+
+fn api_url(endpoint: &str, path: &str) -> Result<Url, AppError> {
+    let base = Url::parse(endpoint.trim_end_matches('/'))
+        .map_err(|_| AppError::InvalidSetting("invalid Lemonade endpoint URL".into()))?;
+    let host = base.host_str().unwrap_or_default().trim_matches(['[', ']']);
+    let loopback = host
+        .parse::<IpAddr>()
+        .is_ok_and(|address| address.is_loopback());
+    if base.scheme() != "http"
+        || !loopback
+        || base.username() != ""
+        || base.password().is_some()
+        || base.query().is_some()
+        || base.fragment().is_some()
+        || !matches!(base.path(), "" | "/")
+    {
+        return Err(AppError::InvalidSetting(
+            "Lemonade endpoint must be a plain HTTP loopback IP address with no path or credentials".into(),
+        ));
+    }
+    let mut url = base;
+    url.set_path(path);
+    Ok(url)
+}
+
+fn append_form_field(body: &mut Vec<u8>, boundary: &str, name: &str, value: &[u8]) {
+    body.extend_from_slice(
+        format!("--{boundary}\r\nContent-Disposition: form-data; name=\"{name}\"\r\n\r\n")
+            .as_bytes(),
+    );
+    body.extend_from_slice(value);
+    body.extend_from_slice(b"\r\n");
+}
+
+async fn response_stream(response: Response) -> Result<reqwest::Response, AppError> {
+    if !response.status().is_success() {
+        let status = response.status();
+        let body = response.text().await.unwrap_or_default();
+        let safe = body.chars().take(500).collect::<String>();
+        return Err(AppError::Collection(format!(
+            "local AI returned HTTP {status}: {safe}"
+        )));
+    }
+    Ok(response)
+}
+
+async fn response_json(response: Response) -> Result<Value, AppError> {
+    let response = response_stream(response).await?;
+    response
+        .json()
+        .await
+        .map_err(|_| AppError::Collection("local AI returned an invalid response".into()))
+}
+
+fn connection_error(_: reqwest::Error) -> AppError {
+    AppError::Collection("could not connect to Lemonade on the configured loopback endpoint".into())
+}
+
+fn cancelled_error() -> AppError {
+    AppError::Collection("assistant request was cancelled".into())
+}

@@ -4,7 +4,7 @@ Local-first market intelligence for Path of Exile 2. THOTH owns market collectio
 
 ## Project status
 
-Phase 07 watchlists and analytics are implemented on `feature/phase-07-watchlists-analytics`, based on the accepted Phase 06 merge. The minimum Rust version remains 1.88.0; `rmcp` remains pinned to 3.15.0.
+Phase 07 is merged into `main`. Phase 08 assistant and voice integration is being implemented on `feature/phase-08-assistant-voice`. The minimum Rust version remains 1.88.0; `rmcp` remains pinned to 3.15.0.
 
 ## Prerequisites
 
@@ -42,7 +42,7 @@ By default, application data is stored under Tauri's app data directory for the 
 
 SQLx applies embedded, ordered SQL files in `src-tauri/migrations/` on startup and tracks completed migrations in `_sqlx_migrations`. Initialization is safe to repeat. Migration 0001 creates `app_settings`; migration 0002 adds source, league, category, current valuation, exchange-rate, collection-job, log, and HTTP-cache tables without changing existing settings. Migration 0006 adds local watchlists, historical entry membership, price alerts, and mutation audit. Database files and SQLite journals are excluded by `.gitignore`.
 
-See [watchlists](docs/watchlists.md), [price alerts](docs/price-alerts.md), [watchlist analytics](docs/watchlist-analytics.md), and [portfolio valuation](docs/portfolio-valuation.md).
+Migration 0007 adds local assistant history, a fixed assistant permission identity, and metadata for optional audio retention. See [watchlists](docs/watchlists.md), [price alerts](docs/price-alerts.md), [watchlist analytics](docs/watchlist-analytics.md), [portfolio valuation](docs/portfolio-valuation.md), [assistant architecture](docs/assistant-architecture.md), and [privacy](docs/assistant-privacy.md).
 
 ## Market collection
 
@@ -55,6 +55,8 @@ For AI clients, build `thoth-mcp` with `cargo build --release --manifest-path sr
 Phase 05 adds registered clients, per-client MCP permissions, individual HTTP bearer credentials, and AI refresh network policy. Configure these in **MCP Management** and **Permissions and Network Access**. HTTP access remains authenticated and loopback-only; scheduled collection keeps its independent settings. See the [security model](docs/security-model.md), [client permissions](docs/client-permissions.md), [network access policy](docs/network-access-policy.md), and [audit logging](docs/audit-logging.md).
 
 Phase 06 adds a saved-data Overview dashboard and paginated Market Explorer with original/converted valuations, historical item detail, freshness, movers, and collection status. Search is local SQLite work; the dashboard and explorer do not trigger external market requests. See [dashboard](docs/dashboard.md), [Market Explorer](docs/market-explorer.md), and [query model](docs/market-query-model.md).
+
+Phase 08 adds a local Lemonade-powered assistant with a dedicated page and shared floating panel, permission-gated read-only THOTH tools, local conversation history, explicit push-to-talk transcription, and optional ElevenLabs/Kokoro response speech. There is no cloud LLM fallback, wake word, or always-listening capture. See [Lemonade integration](docs/lemonade-integration.md), [voice integration](docs/voice-integration.md), [assistant permissions](docs/assistant-permissions.md), and [client setup](docs/assistant-client-setup.md).
 
 ## Checks
 

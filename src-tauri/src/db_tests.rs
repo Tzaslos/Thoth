@@ -20,7 +20,7 @@ fn temporary_database_path(label: &str) -> std::path::PathBuf {
 async fn fresh_database_initializes_and_repeated_initialization_is_safe() {
     let path = temporary_database_path("fresh");
     let database = Database::connect(&path).await.expect("initialize database");
-    assert_eq!(database.applied_migrations().await.unwrap(), 6);
+    assert_eq!(database.applied_migrations().await.unwrap(), 7);
     let defaults = database.settings().await.unwrap();
     assert!(defaults.contains(&("deployment_mode".into(), "standalone".into())));
     assert!(defaults.contains(&("log_level".into(), "info".into())));
@@ -31,8 +31,13 @@ async fn fresh_database_initializes_and_repeated_initialization_is_safe() {
     drop(database);
 
     let reopened = Database::connect(&path).await.expect("reopen database");
-    assert_eq!(reopened.applied_migrations().await.unwrap(), 6);
-    assert_eq!(reopened.settings().await.unwrap().len(), 15);
+    assert_eq!(reopened.applied_migrations().await.unwrap(), 7);
+    let reopened_settings = reopened.settings().await.unwrap();
+    assert_eq!(reopened_settings.len(), 36);
+    assert!(reopened_settings.contains(&(
+        "assistant_lemonade_endpoint".into(),
+        "http://127.0.0.1:13305".into()
+    )));
     drop(reopened);
     let _ = std::fs::remove_file(&path);
     let _ = std::fs::remove_file(path.with_extension("sqlite3-wal"));
@@ -66,7 +71,7 @@ async fn phase_one_database_migrates_without_losing_existing_settings() {
     let database = Database::connect(&path)
         .await
         .expect("apply Phase 02 migration");
-    assert_eq!(database.applied_migrations().await.unwrap(), 6);
+    assert_eq!(database.applied_migrations().await.unwrap(), 7);
     assert!(database
         .settings()
         .await

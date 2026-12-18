@@ -1,7 +1,8 @@
 use std::sync::Arc;
 
 use crate::{
-    collection::CollectionService, config::AppConfig, db::Database, permissions::PermissionService,
+    assistant::AssistantService, collection::CollectionService, config::AppConfig, db::Database,
+    permissions::PermissionService,
 };
 
 pub struct AppState {
@@ -9,4 +10,6 @@ pub struct AppState {
     pub database: Database,
     pub collector: Arc<CollectionService>,
     pub permissions: PermissionService,
+    pub assistant: AssistantService,
+    pub voice: crate::voice::VoiceService,
 }

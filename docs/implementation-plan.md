@@ -46,9 +46,11 @@ Build the navigation shell, dashboard, explorer/search/filter/detail views, curr
 
 Implement named watchlists and entries, MCP watchlist mutation audit, movement/rates/averages/volatility views, category comparisons, and current valuation preservation under retention. Verify UI and MCP use the same services.
 
-## Phase 08 — Dual deployment and Tailscale
+## Phase 08 — Assistant and voice integration
 
-Implement standalone, central, and hybrid configuration; independent service lifecycle on MinisForum; explicit central endpoint configuration; authenticated Tailscale-reachable Streamable HTTP; and no network-drive database sharing or automatic bidirectional sync. Verify local independence, central authority, and hybrid behavior without public exposure.
+Implement the approved local-first Lemonade assistant, read-only assistant tool registry through the existing permission service, dedicated and floating UI, bounded local conversation storage, explicit push-to-talk transcription, and consent-gated ElevenLabs/Kokoro speech. No cloud LLM fallback, wake word, or always-listening capture.
+
+**Implementation record:** In progress on `feature/phase-08-assistant-voice`. See the [Phase 08 completion report](phase-08-completion-report.md). The earlier dual-deployment/Tailscale work is not part of Phase 08 and remains deferred.
 
 ## Phase 09 — Compatibility, testing, packaging
 
@@ -64,4 +66,4 @@ Complete Rust, TypeScript, MCP integration and compatibility coverage; exercise 
 - Exclusions in the specification remain excluded unless separately approved and designed.
 # Phase 07 status
 
-Phase 07 adds local watchlists, tracked item membership/history, denomination-aware targets, alert rules/events, current and historical portfolio APIs, item comparison, MCP permissions/audit, and the desktop Watchlists/alert-centre workflow. See [Phase 07 completion report](phase-07-completion-report.md) and [watchlist documentation](watchlists.md). Phase 08 remains gated on user acceptance.
+Phase 07 adds local watchlists, tracked item membership/history, denomination-aware targets, alert rules/events, current and historical portfolio APIs, item comparison, MCP permissions/audit, and the desktop Watchlists/alert-centre workflow. It was merged into main at `31f819294f0389773929db97f95c5c14492842c9` before Phase 08 began. See [Phase 07 completion report](phase-07-completion-report.md) and [watchlist documentation](watchlists.md).

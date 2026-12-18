@@ -49,3 +49,7 @@ The MCP SDK is pinned to `rmcp = "=3.15.0"`, with default features disabled and 
 ## Phase 05 security dependencies
 
 `keyring` 3.6.3 uses the Windows native credential store for HTTP bearer secrets. `sha2` hashes tokens, `subtle` compares hashes in constant time, `base64` encodes generated credentials, and `uuid` supplies secure client/credential/approval identifiers. The `http` crate exposes authenticated request extensions to RMCP tool handlers. `rmcp = "=3.15.0"` and Rust MSRV 1.88.0 are unchanged.
+
+## Phase 08 assistant and voice
+
+The assistant reuses `reqwest` with Rustls and proxy bypass. `futures-util` streams OpenAI-compatible SSE and provider audio responses; `url` supports strict loopback endpoint parsing. `keyring` stores optional Lemonade and ElevenLabs credentials in Windows Credential Manager. Existing `base64`, `uuid`, `tokio-util`, `serde_json`, SQLx, and Tauri event APIs handle audio payloads, cancellation, history, and streaming events. No cloud LLM SDK, browser HTTP client, microphone SDK, or package-manager change was added. Tauri CSP allows local/blob audio playback while network `connect-src` remains IPC-only.

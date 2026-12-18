@@ -15,6 +15,7 @@ import {
   Sparkles,
   Star,
   WifiOff,
+  Bot,
 } from "lucide-react";
 import { invoke } from "@tauri-apps/api/core";
 import { Component, type ErrorInfo, type ReactNode } from "react";
@@ -27,6 +28,8 @@ import RetentionSettings from "../features/analytics/RetentionSettings";
 import ValuationPage from "../features/valuation/ValuationPage";
 import SecurityPage from "../features/security/SecurityPage";
 import WatchlistsPage from "../features/watchlists/WatchlistsPage";
+import { AssistantExperience } from "../features/assistant/AssistantExperience";
+import AssistantSettings from "../features/assistant/AssistantSettings";
 
 type AppInfo = {
   version: string;
@@ -53,6 +56,7 @@ const navigation = [
   { label: "Analytics", icon: ChartNoAxesCombined },
   { label: "Valuation", icon: Gem },
   { label: "Watchlists", icon: Star },
+  { label: "Assistant", icon: Bot },
   { label: "Collection", icon: Activity },
   { label: "MCP Management", icon: LockKeyhole },
   { label: "Permissions and Network Access", icon: GlobeLock },
@@ -64,6 +68,7 @@ function App() {
 
 function AppShell() {
   const [activePage, setActivePage] = useState("Overview");
+  const [assistantPanelOpen, setAssistantPanelOpen] = useState(false);
   const [marketExplorerOpened, setMarketExplorerOpened] = useState(false);
   const [appInfo, setAppInfo] = useState<AppInfo | null>(null);
   const [settings, setSettings] = useState<Setting[]>([]);
@@ -187,6 +192,8 @@ function AppShell() {
             <OverviewPage selectedLeague={selectedLeague} onCollection={() => setActivePage("Collection")} onExplorer={() => setActivePage("Market explorer")} onOpenItem={(itemId, categoryId) => { setMarketFocus({ itemId, categoryId }); setActivePage("Market explorer"); }} />
           ) : activePage === "Settings" && settingsReady ? (
             <SettingsPage appInfo={appInfo} settings={settings} error={error} onSave={saveSetting} />
+          ) : activePage === "Assistant" ? (
+            <div className="min-h-[60vh]" />
           ) : activePage === "Analytics" ? (
             <AnalyticsPage selectedLeague={selectedLeague} initialItemId={marketFocus?.itemId} initialCategoryId={marketFocus?.categoryId} />
           ) : activePage === "Valuation" ? (
@@ -205,6 +212,8 @@ function AppShell() {
           </div>
         </div>
       </main>
+      <AssistantExperience full={activePage === "Assistant"} visible={activePage === "Assistant" || assistantPanelOpen} onExpand={() => { setAssistantPanelOpen(false); setActivePage("Assistant"); }} onClose={() => { setAssistantPanelOpen(false); if(activePage === "Assistant")setActivePage("Overview"); }} />
+      {activePage !== "Assistant" && !assistantPanelOpen && <button type="button" aria-label="Open assistant" onClick={() => setAssistantPanelOpen(true)} className="fixed bottom-5 right-5 z-20 grid h-12 w-12 place-items-center rounded-full border border-moss/40 bg-[#19221b] text-moss shadow-xl hover:bg-[#243127]"><Bot size={20}/></button>}
     </div>
   );
 }
@@ -252,6 +261,7 @@ function SettingsPage({
 
       <CollectionSettings settings={settings} onSave={onSave} />
       <RetentionSettings onSave={onSave} />
+      <AssistantSettings />
 
       <section className="mb-3 rounded-xl border border-line bg-panel">
         <div className="border-b border-line px-5 py-4"><h2 className="m-0 text-[12px] font-medium text-[#d7ddd8]">Logging</h2><p className="mb-0 mt-1 text-[10px] text-muted">Choose the minimum event level for the local backend.</p></div>

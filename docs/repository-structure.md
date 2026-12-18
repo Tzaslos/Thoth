@@ -1,6 +1,6 @@
 # Proposed repository structure
 
-This began as a Phase 01 proposal and now records the implemented paths through Phase 06.
+This began as a Phase 01 proposal and now records the implemented paths through Phase 08.
 
 ```text
 thoth/
@@ -21,6 +21,7 @@ thoth/
 │   │   ├── market-explorer/
 │   │   ├── analytics/
 │   │   ├── watchlists/
+│   │   ├── assistant/             # shared dedicated/floating assistant and audio conversion
 │   │   ├── collection/
 │   │   ├── mcp/
 │   │   ├── permissions/
@@ -48,6 +49,8 @@ thoth/
 │       ├── mcp.rs                # MCP tools, resources and transports
 │       ├── bin/thoth-mcp.rs      # standalone MCP process entrypoint
 │       ├── permissions/
+│       ├── assistant/              # Lemonade, bounded orchestration and conversations
+│       ├── voice/                  # ElevenLabs/Kokoro providers
 │       └── diagnostics/
 ├── tests/                         # TypeScript and cross-boundary integration tests
 └── docs/                          # architecture and phase records
@@ -59,10 +62,10 @@ thoth/
 - Source adapters do not issue SQL directly; they return validated domain observations to the collection service.
 - Database access is centralized behind Rust repositories/services; migrations are the only schema evolution mechanism.
 - MCP tools call the same application services used by Tauri commands, not duplicate business logic.
-- The desktop entry point is not the only runtime entry point. Phase 08 must add independently launchable service/stdio/HTTP modes using the same library wiring, without coupling collection lifecycle to a window.
+- The desktop entry point is not the only runtime entry point. Service, stdio and HTTP modes share the backend library and do not couple collection lifecycle to a window.
 - Secrets remain in OS-appropriate local secret storage or protected local configuration; they are not committed, returned by MCP, or exported by default.
 - npm owns JS dependency resolution and scripts. Rust dependencies use Cargo. No pnpm or Yarn files.
 
 ## Phase 01 files now present
 
-The Phase 01 foundation paths remain in place. Later phase modules include collection, analytics, MCP, conversion, dashboard, Market Explorer, and watchlists/alert analytics. Migration 0006 is `src-tauri/migrations/0006_watchlists_analytics.sql`; its Rust service is `src-tauri/src/watchlists.rs`; desktop UI is `src/features/watchlists/`. See [Phase 07 completion report](phase-07-completion-report.md).
+The Phase 01 foundation paths remain in place. Later phase modules include collection, analytics, MCP, conversion, dashboard, Market Explorer, watchlists/alert analytics, and the assistant/voice layer. Migration 0007 is `src-tauri/migrations/0007_assistant_voice.sql`; assistant backend is `src-tauri/src/assistant/`, voice providers are under `src-tauri/src/voice/`, and shared desktop UI is `src/features/assistant/`. See the [Phase 08 completion report](phase-08-completion-report.md).

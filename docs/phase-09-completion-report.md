@@ -1,10 +1,10 @@
 # Phase 09 completion report
 
-**Status:** Implemented and verified on the feature branch; not merged.  
-**Branch:** `feature/phase-09-remote-ai-hosting`  
-**Baseline:** `f2e5b1317eba3e5f3d7d9d3788e6a8ff75ec2da0`  
-**Implementation commit:** recorded below after commit.  
-**Final report commit:** recorded below after commit.
+**Status:** Implemented and verified on the feature branch; not merged.
+**Branch:** `feature/phase-09-remote-ai-hosting`
+**Baseline:** `f2e5b1317eba3e5f3d7d9d3788e6a8ff75ec2da0`
+**Implementation commit:** `d539d63` (`feat: implement remote AI hosting and Tailscale connectivity`).
+**Final report:** included in the branch tip commit.
 
 ## Delivered in this branch
 
@@ -50,5 +50,5 @@ Lemonade's current API documentation confirms `GET /v1/models` reports a `downlo
 
 ## Commit record
 
-- Implementation: pending.
-- Completion report: pending.
+- Implementation: `d539d63`.
+- Completion report: included in the branch tip commit.

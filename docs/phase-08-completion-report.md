@@ -3,6 +3,7 @@
 **Phase:** AI Assistant and Voice Integration
 **Branch:** `feature/phase-08-assistant-voice`
 **Base:** `31f819294f0389773929db97f95c5c14492842c9`
+**Implementation commit:** `958a93ba2df769040b2b1e5f5ffd5f807c82abf6`
 **Status:** Implemented and verified on the feature branch. Not merged to `main`; Phase 08 acceptance remains with the user.
 
 ## Delivered
@@ -62,4 +63,4 @@ The default Cargo release target contained two old `thoth-mcp.exe` processes tha
 
 ## Git delivery
 
-This report is included in the Phase 08 feature branch commit. The feature branch will be pushed to `origin`. No merge to `main` is included.
+The implementation commit is pushed to `origin/feature/phase-08-assistant-voice`. This report records the implementation SHA; it is updated in a follow-up documentation commit. No merge to `main` is included.

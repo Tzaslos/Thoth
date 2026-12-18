@@ -411,6 +411,11 @@ pub async fn update_setting(
             "use the Assistant settings interface to validate assistant preferences".into(),
         )));
     }
+    if key.starts_with("appearance_") && !valid_appearance_setting(&key, &value) {
+        return Err(command_error(AppError::InvalidSetting(
+            "appearance setting has an unsupported value".into(),
+        )));
+    }
     if value.len() > 4096 || value.contains('\0') {
         return Err(CommandError::from(crate::error::AppError::InvalidSetting(
             "value must be at most 4096 bytes and contain no null character".into(),
@@ -513,6 +518,75 @@ pub async fn update_setting(
         .set_setting(&key, &value)
         .await
         .map_err(command_error)
+}
+
+fn valid_appearance_setting(key: &str, value: &str) -> bool {
+    match key {
+        "appearance_mode" => matches!(value, "dark" | "light" | "system"),
+        "appearance_preset" => matches!(
+            value,
+            "thoth-classic"
+                | "obsidian"
+                | "midnight"
+                | "amethyst"
+                | "ember"
+                | "ivory"
+                | "arctic"
+                | "sandstone"
+                | "custom"
+        ),
+        "appearance_accent"
+        | "appearance_custom_background_dark"
+        | "appearance_custom_surface_dark"
+        | "appearance_custom_surface_elevated_dark"
+        | "appearance_custom_border_dark"
+        | "appearance_custom_background_light"
+        | "appearance_custom_surface_light"
+        | "appearance_custom_surface_elevated_light"
+        | "appearance_custom_border_light" => {
+            value.is_empty()
+                || (value.len() == 7
+                    && value.starts_with('#')
+                    && value[1..].bytes().all(|byte| byte.is_ascii_hexdigit()))
+        }
+        "appearance_density" => matches!(value, "comfortable" | "compact"),
+        "appearance_radius" => matches!(value, "square" | "slightly-rounded" | "rounded"),
+        "appearance_sidebar" => matches!(value, "expanded" | "collapsed"),
+        _ => false,
+    }
+}
+
+#[cfg(test)]
+mod appearance_setting_tests {
+    use super::valid_appearance_setting;
+
+    #[test]
+    fn validates_appearance_enums_and_presets() {
+        assert!(valid_appearance_setting("appearance_mode", "system"));
+        assert!(!valid_appearance_setting("appearance_mode", "auto"));
+        assert!(valid_appearance_setting("appearance_preset", "sandstone"));
+        assert!(valid_appearance_setting("appearance_preset", "custom"));
+        assert!(!valid_appearance_setting("appearance_preset", "unknown"));
+        assert!(valid_appearance_setting("appearance_density", "compact"));
+        assert!(valid_appearance_setting(
+            "appearance_radius",
+            "slightly-rounded"
+        ));
+        assert!(valid_appearance_setting("appearance_sidebar", "collapsed"));
+    }
+
+    #[test]
+    fn appearance_colours_accept_empty_or_six_digit_hex_only() {
+        assert!(valid_appearance_setting("appearance_accent", ""));
+        assert!(valid_appearance_setting(
+            "appearance_custom_background_light",
+            "#a1B2c3"
+        ));
+        assert!(!valid_appearance_setting("appearance_accent", "red"));
+        assert!(!valid_appearance_setting("appearance_accent", "#123"));
+        assert!(!valid_appearance_setting("appearance_accent", "#12345678"));
+        assert!(!valid_appearance_setting("appearance_unknown", "#123456"));
+    }
 }
 
 #[tauri::command]

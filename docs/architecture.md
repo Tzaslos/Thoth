@@ -1,8 +1,12 @@
 # THOTH architecture
 
-Status: Architecture proposal based on the approved Technical Implementation Specification v1.0, dated 17 December 2026. Phase 01–06 implementation records are appended below; later phase boundaries remain in effect.
+Status: Architecture proposal based on the approved Technical Implementation Specification v1.0, dated 17 December 2026. Implementation records through Phase 11 are appended below; later phase boundaries remain in effect.
 
 ## System boundaries
+
+## Phase 11 — appearance architecture
+
+The frontend theme engine (`src/lib/theme`) resolves persisted appearance settings into CSS custom properties before React mounts and reapplies them when settings or the OS color scheme change. Existing `app_settings` storage is used through validated Tauri settings commands; appearance does not introduce a separate database. Components, navigation, overlays and Recharts consume semantic surface, text, accent, status and chart tokens. Presets supply independent dark and light palettes; user-defined background/surface/border values remain independent per mode.
 
 THOTH owns collection, source validation, normalized market records, SQLite persistence, retention, calculations, permissions, and audit history. The desktop interface and MCP clients are consumers of these capabilities. Collection and MCP services must have lifecycles independent of the desktop window and of any AI client.
 

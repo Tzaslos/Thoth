@@ -1,5 +1,12 @@
 # Change log
 
+## Phase 11 — Themes and appearance customization
+
+- Added an early-starting CSS token theme engine with Dark, Light and System modes, eight dual-mode presets, custom six-digit HEX colors, saved appearance settings, density, radius and a persisted collapsible sidebar.
+- Added live preview, preset reset, reset-all, accessible controls and contrast-aware text/accent derivation. Rust validates persisted appearance values.
+- Replaced application component color literals with semantic theme tokens and moved Recharts axes, series, grids and tooltips to dynamic chart tokens.
+- Phase 09 remote AI hosting and its provisional acceptance status were not changed. See the Phase 11 completion report.
+
 ## Phase 10 — Item intelligence and modifier inspector
 
 - Reused the existing poe.ninja `market_items.metadata_json` record through a bounded typed Rust attributes model; partial collection payloads merge into prior metadata so omitted optional fields do not erase known attributes.

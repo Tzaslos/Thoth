@@ -2,7 +2,7 @@
 
 ## Phase 11 — themes and appearance customization
 
-**Implementation record:** Implemented on `feature/phase-11-themes-appearance`. The React theme engine applies persisted CSS tokens before app mount, supports eight light/dark presets, System mode, validated custom colors, contrast derivation, live preview, compact density, central radii and saved sidebar preference. Rust validates appearance setting values. Charts use themed series, grid, axis and tooltip colors. See `docs/phase-11-completion-report.md` for final verification. Do not begin Phase 12 without explicit approval.
+**Implementation record:** Implemented on `feature/phase-11-themes-appearance`. The React theme engine applies persisted CSS tokens before app mount, supports eight light/dark presets, System mode, validated custom colors, contrast derivation, live preview, compact density, central radii and saved sidebar preference. Rust validates appearance setting values. Charts use themed series, grid, axis and tooltip colors. See `docs/phase-11-completion-report.md` for final verification. Phase 12 is authorized on `feature/phase-12-release`; keep it separate from `main` pending user acceptance.
 
 Each phase is delivered on its own feature branch. Do not commit incomplete work to `main`. A phase is ready for user acceptance when its implementation, relevant automated checks, and a concise evidence summary are reviewable. Push and merge follow the user testing/approval gate in the specification.
 
@@ -52,21 +52,21 @@ Implement named watchlists and entries, MCP watchlist mutation audit, movement/r
 
 ## Phase 08 — Assistant and voice integration (approved and merged)
 
-Implement the approved local-first Lemonade assistant, read-only assistant tool registry through the existing permission service, dedicated and floating UI, bounded local conversation storage, explicit push-to-talk transcription, and consent-gated ElevenLabs/Kokoro speech. No cloud LLM fallback, wake word, or always-listening capture.
+Implemented and merged to main. The approved local-first assistant has read-only tools through the existing permission service, dedicated and floating UI, bounded local conversation storage, explicit push-to-talk transcription, and consent-gated ElevenLabs/Kokoro speech. No cloud LLM fallback, wake word, or always-listening capture.
 
 **Implementation record:** Approved and merged into `main`. See the [Phase 08 completion report](phase-08-completion-report.md).
 
 ## Phase 09 — Remote AI hosting and Tailscale connectivity
 
-Add a standalone loopback-only inference gateway, per-client credentials and capabilities, a downloaded-model allowlist, authenticated chat/transcription/TTS proxying, opt-in remote client configuration over verified HTTPS, and Tailscale Serve guidance. Client data and tool execution remain local. Complete automated and feasible live acceptance, document limits, and obtain user testing and acceptance before merge. See [Phase 09 completion report](phase-09-completion-report.md).
+Implementation reconciled from `feature/phase-09-remote-ai-hosting` onto the Phase 12 main baseline without duplicating migration 0009 or losing migration 0010 and Phase 10/11. Gateway/client automated tests pass; live remote-device acceptance remains pending. Do not mark this phase fully accepted until the actual-device tests in Phase 12 are complete. See [Phase 09 completion report](phase-09-completion-report.md).
 
-## Phase 10 — Item intelligence
-
-Not started. Requires explicit user approval after Phase 09 acceptance.
-
-## Phase 10 — Item intelligence
+## Phase 10 — Item intelligence (implemented and merged)
 
 Use existing poe.ninja metadata stored in `market_items.metadata_json` to provide bounded typed item attributes in the Market Explorer, detail view, Watchlists, and the `market.read` MCP tool. Preserve partial metadata across collection updates, report provenance and freshness, and keep source-level metadata distinct from individual listing rolls. See [item metadata](item-metadata.md), [modifier inspector](modifier-inspector.md), and the [Phase 10 completion report](phase-10-completion-report.md).
+
+## Phase 12 — Compatibility, packaging and release
+
+Authorized on `feature/phase-12-release` from main `5622b537eeaa20911bf9dfaf4f1d473dcb57227`. Reconcile Phase 09; verify Windows compatibility, packaging, data migration/backup/restore, security, full regression and multi-machine acceptance; prepare a prerelease without publishing. Keep Rust 1.88.0, rmcp 3.15.0 and npm. Do not merge to main until explicit acceptance. See `docs/phase-12-completion-report.md`.
 
 ## Cross-phase requirements
 

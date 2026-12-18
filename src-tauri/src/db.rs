@@ -21,7 +21,7 @@ use crate::{
 #[cfg(test)]
 pub(crate) static MIGRATOR: sqlx::migrate::Migrator = sqlx::migrate!();
 #[cfg(not(test))]
-static MIGRATOR: sqlx::migrate::Migrator = sqlx::migrate!();
+pub(crate) static MIGRATOR: sqlx::migrate::Migrator = sqlx::migrate!();
 
 #[derive(Clone)]
 pub struct Database {
@@ -154,6 +154,26 @@ impl Database {
         .await?;
 
         Ok(Self { pool })
+    }
+
+    pub async fn backup_into(&self, destination: &Path) -> Result<(), AppError> {
+        if destination.exists() {
+            return Err(AppError::InvalidSetting(
+                "backup destination already exists".into(),
+            ));
+        }
+        let destination = destination
+            .to_str()
+            .ok_or_else(|| AppError::InvalidSetting("backup path is not valid UTF-8".into()))?;
+        sqlx::query("VACUUM INTO ?")
+            .bind(destination)
+            .execute(&self.pool)
+            .await?;
+        Ok(())
+    }
+
+    pub async fn close(&self) {
+        self.pool.close().await;
     }
 
     pub async fn settings(&self) -> Result<Vec<(String, String)>, AppError> {

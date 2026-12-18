@@ -26,10 +26,25 @@
   },
   "bundle": {
     "active": true,
-    "targets": "all",
-    "icon": ["icons/icon.ico", "icons/icon.png"],
+    "targets": [
+      "msi",
+      "nsis"
+    ],
+    "icon": [
+      "icons/icon.ico",
+      "icons/icon.png"
+    ],
     "category": "Productivity",
     "shortDescription": "Local-first PoE2 market intelligence",
-    "longDescription": "Collect, store, and analyze Path of Exile 2 market data locally."
+    "longDescription": "Collect, store, and analyze Path of Exile 2 market data locally.",
+    "windows": {
+      "webviewInstallMode": {
+        "silent": true,
+        "type": "downloadBootstrapper"
+      },
+      "nsis": {
+        "installMode": "currentUser"
+      }
+    }
   }
 }

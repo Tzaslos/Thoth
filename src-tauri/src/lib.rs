@@ -8,6 +8,7 @@ mod conversion;
 mod dashboard;
 mod db;
 mod error;
+pub mod maintenance;
 mod market_explorer;
 mod mcp;
 mod permissions;
@@ -180,6 +181,26 @@ pub enum ServiceMode {
     Scheduled,
     Once,
     LiveCheck,
+}
+
+pub async fn backup_default_database(
+    directory: &std::path::Path,
+) -> Result<maintenance::BackupReceipt, Box<dyn std::error::Error>> {
+    maintenance::backup_default_database(directory).await
+}
+
+pub async fn verify_database_backup(
+    path: &std::path::Path,
+) -> Result<String, Box<dyn std::error::Error>> {
+    maintenance::verify_backup(path).await
+}
+
+pub async fn restore_default_database(
+    backup: &std::path::Path,
+    directory: &std::path::Path,
+    confirmed: bool,
+) -> Result<maintenance::BackupReceipt, Box<dyn std::error::Error>> {
+    maintenance::restore_default_database(backup, directory, confirmed).await
 }
 
 pub async fn run_mcp(mode: McpMode) -> Result<(), Box<dyn std::error::Error>> {

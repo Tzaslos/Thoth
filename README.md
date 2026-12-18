@@ -4,11 +4,11 @@ Local-first market intelligence for Path of Exile 2. THOTH owns market collectio
 
 ## Project status
 
-Phase 09 remote AI hosting is being integrated and release-validated on `feature/phase-12-release`; remote multi-machine acceptance remains provisional. Phase 11 adds configurable application themes and appearance settings. The minimum Rust version remains 1.88.0; `rmcp` remains pinned to 3.15.0.
+Phase 09 remote AI hosting and Phase 12 release preparation are on `feature/phase-12-release`; clean install/upgrade and remote multi-machine acceptance remain pending. Phase 11 adds configurable application themes and appearance settings. The minimum Rust version remains 1.88.0; `rmcp` remains pinned to 3.15.0. See the [Phase 12 completion report](docs/phase-12-completion-report.md) for test evidence and release gates.
 
 ## Prerequisites
 
-- Windows 10 or 11 with Microsoft Edge WebView2 Runtime.
+- Windows 11 x64 (official initial target); Windows 10 x64 22H2 is conditional on applicable security support/ESU. WebView2 Runtime is required for the desktop UI. See [installation](docs/installation.md) and [Windows compatibility](docs/windows-compatibility.md).
 - Visual Studio 2022 Build Tools or Community with the **Desktop development with C++** workload and Windows 10/11 SDK.
 - Rust stable `x86_64-pc-windows-msvc` toolchain (`rustup`/`cargo`).
 - Rust 1.88.0 or newer (Phase 04 MSRV).
@@ -96,6 +96,15 @@ The frontend and Rust suites check navigation, local settings initialization/per
 - [Remote AI troubleshooting](docs/remote-ai-troubleshooting.md)
 - [Phase 05 completion report](docs/phase-05-completion-report.md)
 - [Phase 06 completion report](docs/phase-06-completion-report.md)
+- [Phase 12 completion report](docs/phase-12-completion-report.md)
+- [Phase 12 prerelease draft notes](docs/phase-12-prerelease-draft.md)
+- [Windows installation](docs/installation.md)
+- [Windows compatibility](docs/windows-compatibility.md)
+- [Upgrading](docs/upgrading.md)
+- [Backup and restore](docs/backup-and-restore.md)
+- [Troubleshooting](docs/troubleshooting.md)
+- [Known limitations](docs/known-limitations.md)
+- [Release checklist](docs/release-checklist.md)
 - [Dashboard](docs/dashboard.md)
 - [Market Explorer](docs/market-explorer.md)
 - [Market query model](docs/market-query-model.md)

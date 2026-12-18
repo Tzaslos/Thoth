@@ -67,13 +67,6 @@ thoth/
 - Secrets remain in OS-appropriate local secret storage or protected local configuration; they are not committed, returned by MCP, or exported by default.
 - npm owns JS dependency resolution and scripts. Rust dependencies use Cargo. No pnpm or Yarn files.
 
-## Phase 01 files now present
+## Implemented Phase 01–11 structure
 
-The Phase 01 foundation paths remain in place. Later phase modules include collection, analytics, MCP, conversion, dashboard, Market Explorer and typed item metadata, watchlists/alert analytics, and the assistant/voice layer. Item metadata lives in `src-tauri/src/market_explorer/attributes.rs` and `market_items.metadata_json`; the shared inspector is `src/features/market-explorer/ModifierInspector.tsx`. See the [Phase 10 completion report](phase-10-completion-report.md).
-
-The Phase 01 foundation paths remain in place. Later phase modules include collection, analytics, MCP, conversion, dashboard, Market Explorer, watchlists/alert analytics, and the assistant/voice layer. Migration 0007 is `src-tauri/migrations/0007_assistant_voice.sql`; assistant backend is `src-tauri/src/assistant/`, voice providers are under `src-tauri/src/voice/`, and shared desktop UI is `src/features/assistant/`. See the [Phase 08 completion report](phase-08-completion-report.md).
-# Phase 09 additions
-
-- `src-tauri/src/remote_host/`: standalone gateway service, host registry, credential authentication, model allowlist, request validation and gateway tests.
-- `src-tauri/src/bin/thoth-host.rs`: local host operator CLI and standalone server entry point.
-- `docs/remote-ai-*.md`, `docs/tailscale-setup.md`, `docs/client-registration.md`: host/client topology, operating and security guidance.
+The Phase 01 foundation remains in place. Later modules cover collection, analytics, MCP, conversion, dashboard, Market Explorer, typed item metadata, watchlists and alerts, assistant/voice, remote inference hosting, and appearance customization. Item metadata lives in `src-tauri/src/market_explorer/attributes.rs` and `market_items.metadata_json`; the shared inspector is `src/features/market-explorer/ModifierInspector.tsx`. Migration 0007 is `src-tauri/migrations/0007_assistant_voice.sql`; migrations 0009 and 0010 remain ordered in `src-tauri/migrations/`. The assistant backend is under `src-tauri/src/assistant/`, voice providers under `src-tauri/src/voice/`, remote gateway under `src-tauri/src/remote_host/`, and UI under `src/features/assistant/`. See the relevant phase completion reports.

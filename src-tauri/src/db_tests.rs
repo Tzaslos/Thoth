@@ -46,6 +46,107 @@ async fn fresh_database_initializes_and_repeated_initialization_is_safe() {
 }
 
 #[tokio::test]
+async fn release_upgrade_fixtures_from_phases_six_eight_ten_and_eleven_preserve_data() {
+    for (phase, version) in [
+        ("phase-six", 6_i64),
+        ("phase-eight", 8),
+        ("phase-ten", 10),
+        ("phase-eleven", 10),
+    ] {
+        let path = temporary_database_path(phase);
+        let options = sqlx::sqlite::SqliteConnectOptions::new()
+            .filename(&path)
+            .create_if_missing(true)
+            .foreign_keys(true);
+        let pool = sqlx::SqlitePool::connect_with(options).await.unwrap();
+        let fixture = sqlx::migrate::Migrator {
+            migrations: Cow::Owned(
+                MIGRATOR
+                    .iter()
+                    .filter(|migration| migration.version <= version)
+                    .cloned()
+                    .collect(),
+            ),
+            ignore_missing: false,
+            locking: true,
+            no_tx: false,
+        };
+        fixture.run(&pool).await.unwrap();
+        sqlx::query("INSERT INTO app_settings(key,value) VALUES('release_fixture_note',?)")
+            .bind(phase)
+            .execute(&pool)
+            .await
+            .unwrap();
+        if version >= 6 {
+            sqlx::query("INSERT INTO watchlists(watchlist_id,name,notes) VALUES('release-fixture','Saved watchlist','keep this watchlist')")
+                .execute(&pool)
+                .await
+                .unwrap();
+        }
+        if version >= 8 {
+            sqlx::query("INSERT INTO assistant_conversations(conversation_id,title,model_id) VALUES('release-fixture','Saved conversation','qwen-local')")
+                .execute(&pool)
+                .await
+                .unwrap();
+        }
+        if version >= 10 {
+            sqlx::query("INSERT INTO app_settings(key,value) VALUES('assistant_remote_ai_endpoint','https://host.example.ts.net'),('appearance_mode','system'),('appearance_sidebar','collapsed') ON CONFLICT(key) DO UPDATE SET value=excluded.value")
+                .execute(&pool)
+                .await
+                .unwrap();
+        }
+        pool.close().await;
+
+        let upgraded = Database::connect(&path)
+            .await
+            .expect("apply release migrations to historical database fixture");
+        let versions: Vec<i64> = sqlx::query_scalar(
+            "SELECT version FROM _sqlx_migrations WHERE success=1 ORDER BY version",
+        )
+        .fetch_all(&upgraded.pool)
+        .await
+        .unwrap();
+        assert_eq!(versions, (1_i64..=10).collect::<Vec<_>>(), "{phase}");
+        assert!(upgraded
+            .settings()
+            .await
+            .unwrap()
+            .contains(&("release_fixture_note".into(), phase.into())));
+        if version >= 6 {
+            let name: String = sqlx::query_scalar(
+                "SELECT name FROM watchlists WHERE watchlist_id='release-fixture'",
+            )
+            .fetch_one(&upgraded.pool)
+            .await
+            .unwrap();
+            assert_eq!(name, "Saved watchlist", "{phase}");
+        }
+        if version >= 8 {
+            let title: String = sqlx::query_scalar(
+                "SELECT title FROM assistant_conversations WHERE conversation_id='release-fixture'",
+            )
+            .fetch_one(&upgraded.pool)
+            .await
+            .unwrap();
+            assert_eq!(title, "Saved conversation", "{phase}");
+        }
+        if version >= 10 {
+            let settings = upgraded.settings().await.unwrap();
+            assert!(settings.contains(&(
+                "assistant_remote_ai_endpoint".into(),
+                "https://host.example.ts.net".into()
+            )));
+            assert!(settings.contains(&("appearance_mode".into(), "system".into())));
+            assert!(settings.contains(&("appearance_sidebar".into(), "collapsed".into())));
+        }
+        drop(upgraded);
+        let _ = std::fs::remove_file(&path);
+        let _ = std::fs::remove_file(path.with_extension("sqlite3-wal"));
+        let _ = std::fs::remove_file(path.with_extension("sqlite3-shm"));
+    }
+}
+
+#[tokio::test]
 async fn assistant_model_tasks_migration_preserves_choices_and_copies_tool_test() {
     let path = temporary_database_path("assistant-model-tasks");
     let options = sqlx::sqlite::SqliteConnectOptions::new()

@@ -4,6 +4,8 @@ fn cloud_voice_requires_explicit_consent_and_credentials() {
     let settings = VoiceSettings {
         provider: "elevenlabs".into(),
         lemonade_endpoint: "http://127.0.0.1:13305".into(),
+        remote_client_id: None,
+        remote_credential: None,
         elevenlabs_enabled: true,
         elevenlabs_consent: false,
         elevenlabs_voice_id: "voice".into(),

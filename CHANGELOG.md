@@ -5,7 +5,7 @@
 - Added an early-starting CSS token theme engine with Dark, Light and System modes, eight dual-mode presets, custom six-digit HEX colors, saved appearance settings, density, radius and a persisted collapsible sidebar.
 - Added live preview, preset reset, reset-all, accessible controls and contrast-aware text/accent derivation. Rust validates persisted appearance values.
 - Replaced application component color literals with semantic theme tokens and moved Recharts axes, series, grids and tooltips to dynamic chart tokens.
-- Phase 09 remote AI hosting and its provisional acceptance status were not changed. See the Phase 11 completion report.
+- Phase 09 remote AI hosting remains provisional pending compatibility and multi-machine release acceptance.
 
 ## Phase 10 — Item intelligence and modifier inspector
 
@@ -14,6 +14,13 @@
 - Added metadata provenance, timestamp/freshness, honest unavailable states, structured modifier display and public-source versus individual trade listing caveats.
 - Added a local assistant lookup across active watchlists and saved leagues so item detail questions use the entry's exact league and category rather than guessing from the selected league.
 - Verification and known limits are recorded in [Phase 10 completion report](docs/phase-10-completion-report.md).
+
+## 2026-12-18 — Phase 09 remote AI hosting (in progress)
+
+- Added the standalone `thoth-host` binary and loopback-only authenticated inference gateway with chat streaming, model discovery, Whisper and Kokoro routes, host-side downloaded-model allowlisting, hashed per-client credentials, rotation/revocation, and bounded chat/speech concurrency lanes.
+- Added opt-in Remote THOTH AI Host settings, HTTPS validation, Windows Credential Manager credential storage, remote model discovery/chat/transcription/Kokoro routing, and client-side local tool execution.
+- Added Tailscale Serve/private-host setup, client registration, security, privacy and troubleshooting documentation. No Tailscale configuration is changed automatically; Funnel is not used.
+- Automated checks and remaining live Tailscale/multi-client acceptance are recorded in [Phase 09 completion report](docs/phase-09-completion-report.md).
 
 ## 2026-12-18 — Phase 08 assistant and voice integration
 

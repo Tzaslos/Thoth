@@ -90,9 +90,7 @@ impl LemonadeClient {
                 format!("multipart/form-data; boundary={boundary}"),
             )
             .body(body);
-        if let Some(key) = api_key.filter(|key| !key.is_empty()) {
-            request = request.bearer_auth(key);
-        }
+        request = apply_auth(request, api_key);
         let response = tokio::select! {
             _ = cancellation.cancelled() => return Err(cancelled_error()),
             result = request.send() => result.map_err(|error| {
@@ -151,9 +149,7 @@ impl LemonadeClient {
     ) -> Result<Value, AppError> {
         let url = api_url(endpoint, path)?;
         let mut request = self.http.get(url);
-        if let Some(key) = api_key.filter(|key| !key.is_empty()) {
-            request = request.bearer_auth(key);
-        }
+        request = apply_auth(request, api_key);
         let response = request.send().await.map_err(connection_error)?;
         response_json(response).await
     }
@@ -227,9 +223,7 @@ impl LemonadeClient {
             .post(api_url(endpoint, "/v1/chat/completions")?)
             .header(header::ACCEPT, "text/event-stream")
             .json(&body);
-        if let Some(key) = api_key.filter(|key| !key.is_empty()) {
-            request = request.bearer_auth(key);
-        }
+        request = apply_auth(request, api_key);
         let response = tokio::select! {
             _ = cancellation.cancelled() => return Err(cancelled_error()),
             result = request.send() => result.map_err(connection_error)?,
@@ -348,9 +342,7 @@ impl LemonadeClient {
         api_key: Option<&str>,
     ) -> Result<Value, AppError> {
         let mut request = self.http.post(api_url(endpoint, path)?).json(&body);
-        if let Some(key) = api_key.filter(|key| !key.is_empty()) {
-            request = request.bearer_auth(key);
-        }
+        request = apply_auth(request, api_key);
         let response = request.send().await.map_err(connection_error)?;
         response_json(response).await
     }
@@ -375,9 +367,7 @@ impl LemonadeClient {
             }
         }
         let mut request = self.http.get(url);
-        if let Some(key) = api_key.filter(|key| !key.is_empty()) {
-            request = request.bearer_auth(key);
-        }
+        request = apply_auth(request, api_key);
         let response = request.send().await.map_err(connection_error)?;
         response_json(response).await
     }
@@ -400,7 +390,42 @@ fn format_provider_error(error: &Value) -> String {
 }
 
 pub(super) fn validate_endpoint(endpoint: &str) -> Result<(), AppError> {
-    api_url(endpoint, "/v1/models").map(|_| ())
+    let url = Url::parse(endpoint.trim_end_matches('/'))
+        .map_err(|_| AppError::InvalidSetting("invalid Lemonade endpoint URL".into()))?;
+    let host = url.host_str().unwrap_or_default().trim_matches(['[', ']']);
+    if url.scheme() != "http"
+        || !host
+            .parse::<IpAddr>()
+            .is_ok_and(|address| address.is_loopback())
+        || url.username() != ""
+        || url.password().is_some()
+        || url.query().is_some()
+        || url.fragment().is_some()
+        || !matches!(url.path(), "" | "/")
+    {
+        return Err(AppError::InvalidSetting(
+            "Lemonade endpoint must be a plain HTTP loopback IP address with no path or credentials".into(),
+        ));
+    }
+    Ok(())
+}
+
+pub(super) fn validate_remote_endpoint(endpoint: &str) -> Result<(), AppError> {
+    let base = Url::parse(endpoint.trim_end_matches('/'))
+        .map_err(|_| AppError::InvalidSetting("invalid remote AI host URL".into()))?;
+    if base.scheme() != "https"
+        || base.host_str().is_none()
+        || base.username() != ""
+        || base.password().is_some()
+        || base.query().is_some()
+        || base.fragment().is_some()
+        || !matches!(base.path(), "" | "/")
+    {
+        return Err(AppError::InvalidSetting(
+            "remote AI host must be a valid HTTPS origin without credentials, path, query, or fragment".into(),
+        ));
+    }
+    Ok(())
 }
 
 fn api_url(endpoint: &str, path: &str) -> Result<Url, AppError> {
@@ -410,8 +435,7 @@ fn api_url(endpoint: &str, path: &str) -> Result<Url, AppError> {
     let loopback = host
         .parse::<IpAddr>()
         .is_ok_and(|address| address.is_loopback());
-    if base.scheme() != "http"
-        || !loopback
+    if !((base.scheme() == "http" && loopback) || base.scheme() == "https")
         || base.username() != ""
         || base.password().is_some()
         || base.query().is_some()
@@ -464,10 +488,40 @@ fn cancelled_error() -> AppError {
     AppError::Collection("assistant request was cancelled".into())
 }
 
+fn apply_auth(
+    mut request: reqwest::RequestBuilder,
+    credential: Option<&str>,
+) -> reqwest::RequestBuilder {
+    let Some(credential) = credential.filter(|value| !value.is_empty()) else {
+        return request;
+    };
+    if let Some(remote) = credential.strip_prefix("thoth-remote:") {
+        if let Some((client_id, token)) = remote.split_once(':') {
+            request = request
+                .header("X-Thoth-Client-ID", client_id)
+                .bearer_auth(token);
+            return request;
+        }
+    }
+    request.bearer_auth(credential)
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{format_provider_error, LemonadeClient};
+    use super::{
+        format_provider_error, validate_endpoint, validate_remote_endpoint, LemonadeClient,
+    };
     use serde_json::json;
+
+    #[test]
+    fn local_and_remote_endpoint_rules_remain_separate() {
+        assert!(validate_endpoint("http://127.0.0.1:13305").is_ok());
+        assert!(validate_endpoint("https://example.ts.net").is_err());
+        assert!(validate_remote_endpoint("https://example.ts.net").is_ok());
+        assert!(validate_remote_endpoint("http://example.ts.net").is_err());
+        assert!(validate_remote_endpoint("https://user:secret@example.ts.net").is_err());
+        assert!(validate_remote_endpoint("https://example.ts.net/path").is_err());
+    }
 
     #[test]
     fn streaming_error_includes_bounded_provider_message() {

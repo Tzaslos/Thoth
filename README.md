@@ -4,7 +4,7 @@ Local-first market intelligence for Path of Exile 2. THOTH owns market collectio
 
 ## Project status
 
-Phase 09 remote AI hosting remains on its separate provisional feature branch with its provisional acceptance status. Phase 11 adds configurable application themes and appearance settings. The minimum Rust version remains 1.88.0; `rmcp` remains pinned to 3.15.0.
+Phase 09 remote AI hosting is being integrated and release-validated on `feature/phase-12-release`; remote multi-machine acceptance remains provisional. Phase 11 adds configurable application themes and appearance settings. The minimum Rust version remains 1.88.0; `rmcp` remains pinned to 3.15.0.
 
 ## Prerequisites
 
@@ -60,6 +60,8 @@ Phase 08 adds a local Lemonade-powered assistant with a dedicated page and share
 
 Phase 11 adds persistent Dark, Light, and System modes; eight dual-mode presets; custom accent and per-mode surface colors; density, radius, sidebar controls, contrast-aware color derivation, and chart tokens. See [theme system](docs/theme-system.md), [appearance customization](docs/appearance-customisation.md), and [theme accessibility](docs/theme-accessibility.md).
 
+Phase 09 adds an opt-in standalone `thoth-host.exe` inference gateway. It binds only to loopback, forwards approved inference to local Lemonade, and is intended to be privately exposed through Tailscale Serve HTTPS. Each client retains local application data and executes THOTH tools locally. See [remote AI architecture](docs/remote-ai-architecture.md) and [host setup](docs/remote-ai-host-setup.md). Release validation and multi-machine acceptance remain outstanding.
+
 ## Checks
 
 ```powershell
@@ -85,6 +87,13 @@ The frontend and Rust suites check navigation, local settings initialization/per
 - [Client permissions](docs/client-permissions.md)
 - [Network access policy](docs/network-access-policy.md)
 - [Audit logging](docs/audit-logging.md)
+- [Phase 09 completion report](docs/phase-09-completion-report.md)
+- [Remote AI architecture](docs/remote-ai-architecture.md)
+- [Remote AI host setup](docs/remote-ai-host-setup.md)
+- [Tailscale setup](docs/tailscale-setup.md)
+- [Client registration](docs/client-registration.md)
+- [Remote AI security](docs/remote-ai-security.md)
+- [Remote AI troubleshooting](docs/remote-ai-troubleshooting.md)
 - [Phase 05 completion report](docs/phase-05-completion-report.md)
 - [Phase 06 completion report](docs/phase-06-completion-report.md)
 - [Dashboard](docs/dashboard.md)

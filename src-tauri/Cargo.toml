@@ -19,12 +19,16 @@ path = "src/main.rs"
 name = "thoth-service"
 path = "src/bin/thoth-service.rs"
 
+[[bin]]
+name = "thoth-host"
+path = "src/bin/thoth-host.rs"
+
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
 async-trait = "0.1"
-axum = { version = "0.8", default-features = false, features = ["http1", "tokio"] }
+axum = { version = "0.8", default-features = false, features = ["http1", "json", "tokio"] }
 futures-util = "0.3"
 httpdate = "1"
 http = "1"

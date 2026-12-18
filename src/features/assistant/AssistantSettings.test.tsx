@@ -85,4 +85,22 @@ describe("AssistantSettings model selection", () => {
     fireEvent.click(screen.getByRole("button", { name: "Test local speech" }));
     await waitFor(() => expect(invoke).toHaveBeenCalledWith("assistant_test_tts", { modelId: "tts-one" }));
   });
+
+  it("keeps an ineligible saved model visible without overflowing and explains the disabled tool test", async () => {
+    const qwen = model("Qwen3-Coder-30B-A3B-Instruct-GGUF", ["coding", "tool-calling"]);
+    invoke.mockImplementation(async (command: string) => {
+      if (command === "assistant_get_settings") return settings.map((item) => item.key === "assistant_model_id" ? { ...item, value: qwen.id } : item);
+      if (command === "assistant_refresh_models" || command === "assistant_get_models") return [qwen];
+      if (command === "assistant_get_model_details") return { model: qwen, effectiveOptions: null, detailSupported: false, optionsSupported: false };
+      if (command === "assistant_get_model_task_capability") return { modelId: qwen.id, taskType: "tool_calling", testStatus: null };
+      return null;
+    });
+    render(<AssistantSettings />);
+    const select = await screen.findByRole("combobox", { name: "Reasoning model" }) as HTMLSelectElement;
+    expect(Array.from(select.options).map((option) => option.text)).toContain("Saved choice (unsupported)");
+    expect(select.className).toContain("w-full");
+    expect(screen.getByText("The saved model does not advertise this capability. Choose an eligible model when available.")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Test tool calling" }).hasAttribute("disabled")).toBe(true);
+    expect(screen.getByText("This test needs a model labeled both chat and tool-calling.")).toBeTruthy();
+  });
 });

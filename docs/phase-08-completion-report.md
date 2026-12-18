@@ -119,11 +119,13 @@ Transcription tests now reject HTTP-success responses with missing or whitespace
 
 | Check | Result |
 |---|---|
-| `npm test` | Passed: 8 files, 17 tests. |
-| `npm run build` | Passed; Vite reports an 842.77 kB minified JavaScript chunk advisory (500 kB threshold). |
+| `npm test` | Passed: 8 files, 18 tests (including the saved-model settings layout case). |
+| `npm run build` | Passed; Vite reports an 843.11 kB minified JavaScript chunk advisory (500 kB threshold). |
 | `cargo +1.88.0 test --all-targets --offline -- --test-threads=1` | Passed: 74 library tests and 2 MCP transport integration tests. |
 | `cargo +1.88.0 check --all-targets --offline` | Passed. |
 | `cargo fmt --all -- --check` | Passed with the installed stable formatter. Rust 1.88.0 remains unchanged; its rustfmt component is not installed. |
 | Windows Tauri development build | Compiled and launched successfully. |
 | Rust MCP dependency | `rmcp` remains 3.15.0. |
 | `git diff --check` | Passed. |
+
+The settings selector stays within its card when an older saved model no longer advertises the selected task. The saved preference remains visible with a compact unsupported label, and the disabled tool-call test explains that both `chat` and `tool-calling` labels are required.

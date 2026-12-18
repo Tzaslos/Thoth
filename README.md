@@ -4,7 +4,7 @@ Local-first market intelligence for Path of Exile 2. THOTH owns market collectio
 
 ## Project status
 
-Phase 07 is merged into `main`. Phase 08 assistant and voice integration is being implemented on `feature/phase-08-assistant-voice`. The minimum Rust version remains 1.88.0; `rmcp` remains pinned to 3.15.0.
+Phase 08 is merged into `main`. Phase 09 remote AI hosting is being implemented on `feature/phase-09-remote-ai-hosting`. The minimum Rust version remains 1.88.0; `rmcp` remains pinned to 3.15.0.
 
 ## Prerequisites
 
@@ -58,6 +58,8 @@ Phase 06 adds a saved-data Overview dashboard and paginated Market Explorer with
 
 Phase 08 adds a local Lemonade-powered assistant with a dedicated page and shared floating panel, permission-gated read-only THOTH tools, local conversation history, explicit push-to-talk transcription, and optional ElevenLabs/Kokoro response speech. There is no cloud LLM fallback, wake word, or always-listening capture. See [Lemonade integration](docs/lemonade-integration.md), [voice integration](docs/voice-integration.md), [assistant permissions](docs/assistant-permissions.md), and [client setup](docs/assistant-client-setup.md).
 
+Phase 09 adds an opt-in standalone `thoth-host.exe` inference gateway. It binds only to loopback, forwards approved inference to local Lemonade, and is intended to be privately exposed through Tailscale Serve HTTPS. Each client retains local application data and executes THOTH tools locally. See [remote AI architecture](docs/remote-ai-architecture.md) and [host setup](docs/remote-ai-host-setup.md). Phase 09 remains under implementation and has not been accepted or merged.
+
 ## Checks
 
 ```powershell
@@ -83,6 +85,13 @@ The frontend and Rust suites check navigation, local settings initialization/per
 - [Client permissions](docs/client-permissions.md)
 - [Network access policy](docs/network-access-policy.md)
 - [Audit logging](docs/audit-logging.md)
+- [Phase 09 completion report](docs/phase-09-completion-report.md)
+- [Remote AI architecture](docs/remote-ai-architecture.md)
+- [Remote AI host setup](docs/remote-ai-host-setup.md)
+- [Tailscale setup](docs/tailscale-setup.md)
+- [Client registration](docs/client-registration.md)
+- [Remote AI security](docs/remote-ai-security.md)
+- [Remote AI troubleshooting](docs/remote-ai-troubleshooting.md)
 - [Phase 05 completion report](docs/phase-05-completion-report.md)
 - [Phase 06 completion report](docs/phase-06-completion-report.md)
 - [Dashboard](docs/dashboard.md)

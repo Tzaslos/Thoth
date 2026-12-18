@@ -11,6 +11,7 @@ mod error;
 mod market_explorer;
 mod mcp;
 mod permissions;
+pub mod remote_host;
 mod sources;
 mod voice;
 mod watchlists;

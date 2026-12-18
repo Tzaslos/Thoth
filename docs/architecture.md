@@ -128,3 +128,6 @@ Push-to-talk audio is requested only from an explicit microphone action and conv
 Migration 0006 extends the local SQLite store with watchlists, stable market-item entries, historical membership timestamps, alert rules/events, and mutation audit. Desktop commands and MCP tools call the same `WatchlistService`; MCP callers are authorized against `watchlist.read`, `watchlist.write`, or `watchlist.analytics.read`. Market conversion stays in `ConversionService`, and trends use `AnalyticsService`.
 
 Alert evaluation runs after fresh stash observations are persisted by the existing collector. It excludes cache replays and stale observations, stores rule crossing state with event insertion, and deduplicates on rule/source timestamp. It does not add a scheduler. Watchlist deletion is soft so membership, audit, and alert history remain interpretable; market snapshots remain untouched.
+# Remote inference deployment
+
+Phase 09 adds an optional standalone `thoth-host.exe` gateway. The gateway listens only on `127.0.0.1`, uses its own host registry database, and proxies approved inference to Lemonade's loopback API. Tailscale Serve may provide private HTTPS access to that gateway. Client databases, market tools and permissions remain local; see [remote AI architecture](remote-ai-architecture.md).

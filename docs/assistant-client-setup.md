@@ -7,3 +7,8 @@
 5. To hear a response, use its speaker button. Kokoro works locally through Lemonade. To use ElevenLabs, enter its API key (stored in Windows Credential Manager), set the voice/model, check the cloud privacy consent, then enable the provider.
 
 THOTH does not switch to a hosted LLM if Lemonade is unavailable. Choose a tested model manually in Settings. Lemonade and voice configuration is local to this installation.
+# Remote private host
+
+Remote AI is opt-in under **Assistant Settings → AI connection mode**. Select Remote THOTH AI Host, supply the host's HTTPS MagicDNS origin, the per-installation client ID and its one-time-issued credential, then test the connection. The endpoint must pass TLS certificate verification. Store credentials only through the UI so they remain in Windows Credential Manager. See [client registration](client-registration.md) and [Tailscale setup](tailscale-setup.md).
+
+Each installation continues to use its own history, database, permissions and local tool executor. The UI identifies remote mode and warns before push-to-talk audio is sent to the remote host. No automatic provider fallback is performed.

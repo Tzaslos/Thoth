@@ -115,6 +115,22 @@ impl VoiceService {
             Ok::<String, AppError>(self.database.setting(key).await?.unwrap_or_default())
         };
         let endpoint = get("assistant_lemonade_endpoint").await?;
+        let remote = get("assistant_ai_connection_mode").await? == "remote";
+        let (remote_endpoint, remote_id) = if remote {
+            (
+                get("assistant_remote_ai_endpoint").await?,
+                Some(get("assistant_remote_ai_client_id").await?),
+            )
+        } else {
+            (endpoint.clone(), None)
+        };
+        let remote_key = if remote {
+            Entry::new("THOTH.Assistant", "remote_gateway_credential")
+                .ok()
+                .and_then(|entry| entry.get_password().ok())
+        } else {
+            None
+        };
         let provider = get("assistant_tts_provider").await?;
         let enabled = get("assistant_elevenlabs_enabled").await? == "true";
         let consent = get("assistant_elevenlabs_consent").await? == "true";
@@ -123,7 +139,9 @@ impl VoiceService {
             .and_then(|entry| entry.get_password().ok());
         Ok(VoiceSettings {
             provider,
-            lemonade_endpoint: endpoint,
+            lemonade_endpoint: remote_endpoint,
+            remote_client_id: remote_id,
+            remote_credential: remote_key,
             elevenlabs_enabled: enabled,
             elevenlabs_consent: consent,
             elevenlabs_voice_id: get("assistant_elevenlabs_voice_id").await?,

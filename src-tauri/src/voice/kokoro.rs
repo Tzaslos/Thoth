@@ -83,11 +83,13 @@ impl KokoroProvider {
     pub fn new(settings: VoiceSettings) -> Result<Self, AppError> {
         let base = Url::parse(&settings.lemonade_endpoint)
             .map_err(|_| AppError::InvalidSetting("invalid Lemonade endpoint".into()))?;
-        if base.scheme() != "http"
-            || !base
-                .host_str()
-                .and_then(|h| h.parse::<std::net::IpAddr>().ok())
-                .is_some_and(|ip| ip.is_loopback())
+        let is_remote = base.scheme() == "https";
+        if !(is_remote
+            || (base.scheme() == "http"
+                && base
+                    .host_str()
+                    .and_then(|h| h.parse::<std::net::IpAddr>().ok())
+                    .is_some_and(|ip| ip.is_loopback())))
             || base.username() != ""
             || base.password().is_some()
             || base.query().is_some()
@@ -95,7 +97,22 @@ impl KokoroProvider {
             || !matches!(base.path(), "" | "/")
         {
             return Err(AppError::InvalidSetting(
-                "Kokoro must use a plain HTTP Lemonade loopback IP endpoint".into(),
+                "Kokoro must use local Lemonade loopback HTTP or a verified remote HTTPS gateway"
+                    .into(),
+            ));
+        }
+        if is_remote
+            && (settings
+                .remote_client_id
+                .as_deref()
+                .is_none_or(str::is_empty)
+                || settings
+                    .remote_credential
+                    .as_deref()
+                    .is_none_or(str::is_empty))
+        {
+            return Err(AppError::InvalidSetting(
+                "remote AI client ID and credential are required".into(),
             ));
         }
         let client = Client::builder()
@@ -124,7 +141,18 @@ impl TtsProvider for KokoroProvider {
             "{}/v1/audio/speech",
             self.settings.lemonade_endpoint.trim_end_matches('/')
         );
-        let request=self.client.post(url).json(&json!({"model":self.settings.kokoro_model_id,"input":text,"voice":self.settings.kokoro_voice,"speed":self.settings.speed,"response_format":"wav"}));
+        let mut request=self.client.post(url).json(&json!({"model":self.settings.kokoro_model_id,"input":text,"voice":self.settings.kokoro_voice,"speed":self.settings.speed,"response_format":"wav"}));
+        if let Some(key) = self.settings.remote_credential.as_deref() {
+            request = request
+                .header(
+                    "X-Thoth-Client-ID",
+                    self.settings
+                        .remote_client_id
+                        .as_deref()
+                        .unwrap_or_default(),
+                )
+                .bearer_auth(key);
+        }
         let response = tokio::select! {
             _ = cancellation.cancelled() => return Err(AppError::Collection("Kokoro synthesis cancelled (cancelled)".into())),
             result = request.send() => result.map_err(|error| diagnostics::request_error("Kokoro", &error))?,
@@ -173,6 +201,8 @@ mod tests {
         VoiceSettings {
             provider: "kokoro".into(),
             lemonade_endpoint: endpoint,
+            remote_client_id: None,
+            remote_credential: None,
             elevenlabs_enabled: false,
             elevenlabs_consent: false,
             elevenlabs_voice_id: String::new(),

@@ -10,3 +10,6 @@
 - The frontend CSP allows `data:` and `blob:` media for synthesized playback; `connect-src` remains restricted to Tauri IPC.
 
 The Lemonade server's own bind address is separate from the THOTH client allowlist. The installed development instance was listening on `0.0.0.0:13305`; restrict that service listener to loopback in Lemonade configuration when deploying on a networked machine.
+# Remote AI privacy
+
+Remote mode transmits the selected prompt and context for chat, tool definitions/results that the client includes, microphone WAV audio for transcription, or selected response text for TTS. The remote host forwards inference to its loopback Lemonade service and does not persist prompts, conversations or recordings. THOTH databases, watchlists, unrelated preferences and ElevenLabs credentials are not transmitted. THOTH tools execute on the client under that installation's permissions. Review [remote AI security and privacy](remote-ai-security.md) before enabling remote mode.

@@ -46,15 +46,19 @@ Build the navigation shell, dashboard, explorer/search/filter/detail views, curr
 
 Implement named watchlists and entries, MCP watchlist mutation audit, movement/rates/averages/volatility views, category comparisons, and current valuation preservation under retention. Verify UI and MCP use the same services.
 
-## Phase 08 — Assistant and voice integration
+## Phase 08 — Assistant and voice integration (approved and merged)
 
 Implement the approved local-first Lemonade assistant, read-only assistant tool registry through the existing permission service, dedicated and floating UI, bounded local conversation storage, explicit push-to-talk transcription, and consent-gated ElevenLabs/Kokoro speech. No cloud LLM fallback, wake word, or always-listening capture.
 
-**Implementation record:** In progress on `feature/phase-08-assistant-voice`. See the [Phase 08 completion report](phase-08-completion-report.md). The earlier dual-deployment/Tailscale work is not part of Phase 08 and remains deferred.
+**Implementation record:** Approved and merged into `main`. See the [Phase 08 completion report](phase-08-completion-report.md).
 
-## Phase 09 — Compatibility, testing, packaging
+## Phase 09 — Remote AI hosting and Tailscale connectivity
 
-Complete Rust, TypeScript, MCP integration and compatibility coverage; exercise Codex plus a second compatible client and local-model MCP host; validate Windows packaging/install/uninstall and backup/restore. Document support matrix, setup, diagnostics, and release limitations. Obtain user testing and acceptance before merge.
+Add a standalone loopback-only inference gateway, per-client credentials and capabilities, a downloaded-model allowlist, authenticated chat/transcription/TTS proxying, opt-in remote client configuration over verified HTTPS, and Tailscale Serve guidance. Client data and tool execution remain local. Complete automated and feasible live acceptance, document limits, and obtain user testing and acceptance before merge. See [Phase 09 completion report](phase-09-completion-report.md).
+
+## Phase 10 — Item intelligence
+
+Not started. Requires explicit user approval after Phase 09 acceptance.
 
 ## Cross-phase requirements
 

@@ -1,5 +1,12 @@
 # Change log
 
+## 2026-12-18 — Phase 09 remote AI hosting (in progress)
+
+- Added the standalone `thoth-host` binary and loopback-only authenticated inference gateway with chat streaming, model discovery, Whisper and Kokoro routes, host-side downloaded-model allowlisting, hashed per-client credentials, rotation/revocation, and bounded chat/speech concurrency lanes.
+- Added opt-in Remote THOTH AI Host settings, HTTPS validation, Windows Credential Manager credential storage, remote model discovery/chat/transcription/Kokoro routing, and client-side local tool execution.
+- Added Tailscale Serve/private-host setup, client registration, security, privacy and troubleshooting documentation. No Tailscale configuration is changed automatically; Funnel is not used.
+- Automated checks and remaining live Tailscale/multi-client acceptance are recorded in [Phase 09 completion report](docs/phase-09-completion-report.md).
+
 ## 2026-12-18 — Phase 08 assistant and voice integration
 
 - Added a loopback-only Lemonade client, model discovery and manual tool-calling probe, streaming chat, cancellation, bounded read-tool orchestration, local conversations and migration 0007.

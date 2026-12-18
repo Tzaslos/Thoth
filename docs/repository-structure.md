@@ -69,3 +69,8 @@ thoth/
 ## Phase 01 files now present
 
 The Phase 01 foundation paths remain in place. Later phase modules include collection, analytics, MCP, conversion, dashboard, Market Explorer, watchlists/alert analytics, and the assistant/voice layer. Migration 0007 is `src-tauri/migrations/0007_assistant_voice.sql`; assistant backend is `src-tauri/src/assistant/`, voice providers are under `src-tauri/src/voice/`, and shared desktop UI is `src/features/assistant/`. See the [Phase 08 completion report](phase-08-completion-report.md).
+# Phase 09 additions
+
+- `src-tauri/src/remote_host/`: standalone gateway service, host registry, credential authentication, model allowlist, request validation and gateway tests.
+- `src-tauri/src/bin/thoth-host.rs`: local host operator CLI and standalone server entry point.
+- `docs/remote-ai-*.md`, `docs/tailscale-setup.md`, `docs/client-registration.md`: host/client topology, operating and security guidance.

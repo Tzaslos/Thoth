@@ -1,6 +1,6 @@
 # Lemonade integration
 
-THOTH speaks the OpenAI-compatible Lemonade API over HTTP on numeric loopback only. The default endpoint is `http://127.0.0.1:13305`. Endpoints with DNS names, non-loopback IPs, HTTPS, paths, queries, fragments, or URL credentials are rejected. The HTTP client bypasses proxy settings. There is no cloud LLM fallback.
+Local mode speaks the OpenAI-compatible Lemonade API over HTTP on numeric loopback only. The default endpoint is `http://127.0.0.1:13305`. Endpoints with DNS names, non-loopback IPs, HTTPS, paths, queries, fragments, or URL credentials are rejected. Opt-in Remote THOTH AI Host mode uses a separate verified HTTPS gateway URL. There is no automatic cloud LLM fallback.
 
 | Purpose | Route |
 |---|---|
@@ -23,3 +23,8 @@ The task capability table stores passed/failed state, timestamp, failure classif
 The installed server reported Lemonade `11.6.0`. The installed `Qwen3-Coder-30B-A3B-Instruct-GGUF` returned a structured `get_leagues` function call in a live probe (22.9 seconds). `gemma4-it-e4b-FLM` was advertised with a tool-calling label and loaded on the NPU, but a live request returned HTTP 500 with a device-removed error; labels are not treated as proof of runtime support. No automatic model substitution was made. `whisper-v3-turbo-FLM` accepted WAV transcription; one speech probe had a minor recognition error. `kokoro-v1` produced WAV audio successfully.
 
 The local installation returned 404 for `/v1/docs`, `/openapi.json`, and `/v1/models/{id}/options`. `GET /v1/models/{id}` worked. THOTH reports effective options as unavailable and continues to show list metadata without guessing backend/device settings. The current list returns `tool-calling`, `chat-transcription`, and modality labels, but not the newer `chat` label. The installed process listened on all IPv4 interfaces (`0.0.0.0:13305`). The THOTH client only targets loopback, but the Lemonade server's separate listener remains a machine configuration to restrict to loopback.
+# Remote gateway behavior
+
+When **Remote THOTH AI Host** mode is selected, the assistant uses the remote endpoint for Lemonade-compatible model listing/details, chat, transcription and TTS. Remote models are filtered by host allowlist, downloaded status and the effective deployment. Recipe defaults follow Lemonade's model semantics; see the [Lemonade OpenAI API documentation](https://lemonade-server.ai/docs/api/openai/) and [Lemonade API reference](https://lemonade-server.ai/docs/api/lemonade/).
+
+The remote gateway is not a remote Lemonade administration proxy. It does not expose model download/load/unload or other administrative endpoints. The local assistant mode and its numeric loopback-only validation remain the default.

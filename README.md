@@ -4,7 +4,7 @@ Local-first market intelligence for Path of Exile 2. THOTH owns market collectio
 
 ## Project status
 
-Phase 09 remote AI hosting remains on its separate provisional feature branch. Phase 10 item intelligence is being implemented on `feature/phase-10-item-intelligence`. The minimum Rust version remains 1.88.0; `rmcp` remains pinned to 3.15.0.
+Phase 09 remote AI hosting remains on its separate provisional feature branch with its provisional acceptance status. Phase 11 adds configurable application themes and appearance settings. The minimum Rust version remains 1.88.0; `rmcp` remains pinned to 3.15.0.
 
 ## Prerequisites
 
@@ -57,6 +57,8 @@ Phase 05 adds registered clients, per-client MCP permissions, individual HTTP be
 Phase 06 adds a saved-data Overview dashboard and paginated Market Explorer with original/converted valuations, historical item detail, freshness, movers, and collection status. Search is local SQLite work; the dashboard and explorer do not trigger external market requests. See [dashboard](docs/dashboard.md), [Market Explorer](docs/market-explorer.md), and [query model](docs/market-query-model.md).
 
 Phase 08 adds a local Lemonade-powered assistant with a dedicated page and shared floating panel, permission-gated read-only THOTH tools, local conversation history, explicit push-to-talk transcription, and optional ElevenLabs/Kokoro response speech. There is no cloud LLM fallback, wake word, or always-listening capture. See [Lemonade integration](docs/lemonade-integration.md), [voice integration](docs/voice-integration.md), [assistant permissions](docs/assistant-permissions.md), and [client setup](docs/assistant-client-setup.md).
+
+Phase 11 adds persistent Dark, Light, and System modes; eight dual-mode presets; custom accent and per-mode surface colors; density, radius, sidebar controls, contrast-aware color derivation, and chart tokens. See [theme system](docs/theme-system.md), [appearance customization](docs/appearance-customisation.md), and [theme accessibility](docs/theme-accessibility.md).
 
 ## Checks
 

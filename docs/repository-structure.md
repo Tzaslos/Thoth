@@ -1,6 +1,6 @@
 # Proposed repository structure
 
-This began as a Phase 01 proposal and now records the implemented paths through Phase 08.
+This began as a Phase 01 proposal and now records the implemented paths through Phase 11.
 
 ```text
 thoth/
@@ -17,6 +17,7 @@ thoth/
 │   ├── app/
 │   ├── components/
 │   ├── features/
+│   │   ├── appearance/             # persisted appearance controls and live preview
 │   │   ├── dashboard/
 │   │   ├── market-explorer/
 │   │   ├── analytics/
@@ -26,7 +27,7 @@ thoth/
 │   │   ├── mcp/
 │   │   ├── permissions/
 │   │   └── settings/
-│   ├── lib/                       # typed Tauri command client and formatting
+│   ├── lib/                       # typed Tauri command client, formatting and theme engine
 │   └── styles/
 ├── src-tauri/
 │   ├── Cargo.toml

@@ -1,5 +1,9 @@
 # Implementation plan and review gates
 
+## Phase 11 — themes and appearance customization
+
+**Implementation record:** Implemented on `feature/phase-11-themes-appearance`. The React theme engine applies persisted CSS tokens before app mount, supports eight light/dark presets, System mode, validated custom colors, contrast derivation, live preview, compact density, central radii and saved sidebar preference. Rust validates appearance setting values. Charts use themed series, grid, axis and tooltip colors. See `docs/phase-11-completion-report.md` for final verification. Do not begin Phase 12 without explicit approval.
+
 Each phase is delivered on its own feature branch. Do not commit incomplete work to `main`. A phase is ready for user acceptance when its implementation, relevant automated checks, and a concise evidence summary are reviewable. Push and merge follow the user testing/approval gate in the specification.
 
 ## Phase 00 — Documentation and architecture (approved)

@@ -163,6 +163,21 @@ The local speech test's RIFF validation required the declared RIFF container siz
 
 The revised local speech test should be retested in the desktop app; this correction was verified with a regression fixture, not live inference against the user's Lemonade instance.
 
+### Lemonade 11.6 WAV size-sentinel correction
+
+Follow-up diagnosis against the running local Lemonade 11.6.0 endpoint found the precise WAV response shape: `audio/wav`, mono 24 kHz IEEE-float audio, and `0xFFFFFFFF` sentinel values in both the RIFF container size and the data chunk size. The previous chunk parser treated those sentinel sizes as an invalid/truncated file. Kokoro now interprets them using the complete buffered response length, validates the chunks, and writes concrete RIFF/data sizes into the returned WAV before THOTH stores or plays it. Regression coverage now exercises the sentinel headers through the provider request and still rejects truncated audio chunks.
+
+| Check | Result |
+|---|---|
+| `cargo +1.88.0 test --all-targets --offline -- --test-threads=1` | Passed: 86 library tests and 2 MCP transport integration tests. |
+| `cargo +1.88.0 check --all-targets --offline` | Passed. |
+| `cargo fmt --all -- --check` | Passed with installed stable rustfmt. |
+| Windows Tauri debug build (`npm run tauri build -- --debug --no-bundle`) | Passed; built `src-tauri/target/debug/thoth.exe`. Frontend build passed with the 848.93 kB chunk-size advisory. |
+| Tauri package mismatch check | Ran during build; no mismatch warning was reported. |
+| `git diff --check` | Passed. |
+
+The local API response was inspected without modifying Lemonade configuration, models, or drivers. Desktop playback should be retested after restarting with the newly built executable.
+
 ### Recipe-default eligibility revision
 
 Follow-up review confirmed that Lemonade recipes define deployment defaults when there is no explicit deployment label. THOTH now resolves explicit deployment first, then recognized recipe defaults (`llamacpp`, `flm`, `ryzenai-llm`, `vllm`, and `cloud` to chat; `whispercpp` to transcription; `kokoro` to TTS). Capability labels are kept separate. An explicit deployment overrides a conflicting recipe default. The backend validates effective chat deployment before accepting chat requests or tool-calling probes; probes additionally require the `tool-calling` capability, and a successful real probe remains mandatory before tools are exposed.

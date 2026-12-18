@@ -149,6 +149,20 @@ Whisper requests use the selected `assistant_whisper_model_id`. HTTP/API, backen
 
 Live microphone, Whisper, Kokoro playback, tool-call, and consented ElevenLabs checks remain acceptance actions on the user's MinisForum. No NPU behavior is assumed, and no driver, Lemonade configuration, or model download was changed.
 
+### Kokoro WAV test regression correction
+
+The local speech test's RIFF validation required the declared RIFF container size to equal the entire HTTP response size. The validator now walks the RIFF chunks, requires a valid format and non-empty audio chunk, and trims bytes after the declared container before returning audio. This accepts a valid WAV body with trailing transport bytes while still rejecting truncated chunks. The selected model and voice checks are unchanged.
+
+| Check | Result |
+|---|---|
+| `cargo +1.88.0 test --all-targets --offline -- --test-threads=1` | Passed: 86 library tests and 2 MCP transport integration tests. |
+| `cargo +1.88.0 check --all-targets --offline` | Passed. |
+| `cargo fmt --all -- --check` | Passed with installed stable rustfmt. |
+| `npm run tauri build -- --debug --no-bundle` | Passed; rebuilt the Windows debug executable. Vite reports an 848.93 kB minified chunk advisory. The app was not launched. |
+| `git diff --check` | Passed. |
+
+The revised local speech test should be retested in the desktop app; this correction was verified with a regression fixture, not live inference against the user's Lemonade instance.
+
 ### Recipe-default eligibility revision
 
 Follow-up review confirmed that Lemonade recipes define deployment defaults when there is no explicit deployment label. THOTH now resolves explicit deployment first, then recognized recipe defaults (`llamacpp`, `flm`, `ryzenai-llm`, `vllm`, and `cloud` to chat; `whispercpp` to transcription; `kokoro` to TTS). Capability labels are kept separate. An explicit deployment overrides a conflicting recipe default. The backend validates effective chat deployment before accepting chat requests or tool-calling probes; probes additionally require the `tool-calling` capability, and a successful real probe remains mandatory before tools are exposed.

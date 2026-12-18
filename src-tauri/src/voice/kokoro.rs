@@ -11,6 +11,45 @@ use super::{
 };
 use crate::error::AppError;
 
+fn wav_container_length(bytes: &[u8]) -> Option<usize> {
+    if bytes.len() < 20 || &bytes[0..4] != b"RIFF" || &bytes[8..12] != b"WAVE" {
+        return None;
+    }
+    let declared_size = u32::from_le_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]) as usize;
+    let container_end = declared_size.checked_add(8)?;
+    if !(12..=bytes.len()).contains(&container_end) {
+        return None;
+    }
+
+    let mut offset = 12usize;
+    let mut has_format = false;
+    let mut has_audio = false;
+    while offset < container_end {
+        let header_end = offset.checked_add(8)?;
+        if header_end > container_end {
+            return None;
+        }
+        let chunk_size = u32::from_le_bytes([
+            bytes[offset + 4],
+            bytes[offset + 5],
+            bytes[offset + 6],
+            bytes[offset + 7],
+        ]) as usize;
+        let chunk_end = header_end.checked_add(chunk_size)?;
+        if chunk_end > container_end {
+            return None;
+        }
+        has_format |= &bytes[offset..offset + 4] == b"fmt " && chunk_size >= 16;
+        has_audio |= &bytes[offset..offset + 4] == b"data" && chunk_size > 0;
+        let next = chunk_end.checked_add(chunk_size & 1)?;
+        if next > container_end {
+            return None;
+        }
+        offset = next;
+    }
+    (offset == container_end && has_format && has_audio).then_some(container_end)
+}
+
 pub struct KokoroProvider {
     client: Client,
     settings: VoiceSettings,
@@ -80,18 +119,13 @@ impl TtsProvider for KokoroProvider {
                 "Kokoro audio response validation failed (audio_response_validation): empty or oversized audio".into(),
             ));
         }
-        if bytes.len() < 44
-            || &bytes[0..4] != b"RIFF"
-            || &bytes[8..12] != b"WAVE"
-            || u32::from_le_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]) as usize
-                != bytes.len() - 8
-        {
+        let Some(container_length) = wav_container_length(&bytes) else {
             return Err(AppError::Collection(
                 "Kokoro audio response validation failed (audio_response_validation): invalid RIFF/WAVE data".into(),
             ));
-        }
+        };
         Ok(SynthesizedAudio {
-            bytes: bytes.to_vec(),
+            bytes: bytes[..container_length].to_vec(),
             mime: "audio/wav",
             provider: "kokoro",
             sample_rate: 24_000,
@@ -101,7 +135,7 @@ impl TtsProvider for KokoroProvider {
 
 #[cfg(test)]
 mod tests {
-    use super::KokoroProvider;
+    use super::{wav_container_length, KokoroProvider};
     use crate::voice::{provider::TtsProvider, voice_settings::VoiceSettings};
     use serde_json::Value;
     use std::{
@@ -178,11 +212,23 @@ mod tests {
         wav
     }
 
+    #[test]
+    fn accepts_a_complete_wav_container_with_trailing_transport_bytes() {
+        let mut response = wav();
+        response.extend_from_slice(b"tail");
+        assert_eq!(wav_container_length(&response), Some(46));
+
+        let mut truncated = wav();
+        truncated[40..44].copy_from_slice(&64u32.to_le_bytes());
+        assert_eq!(wav_container_length(&truncated), None);
+    }
+
     #[tokio::test]
     async fn sends_selected_model_and_exact_voice_identifier_to_lemonade() {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let address = listener.local_addr().unwrap();
-        let body = wav();
+        let mut body = wav();
+        body.extend_from_slice(b"tail");
         let server = thread::spawn(move || {
             let (mut socket, _) = listener.accept().unwrap();
             let request = receive_request(&mut socket);

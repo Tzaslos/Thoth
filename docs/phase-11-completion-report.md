@@ -2,7 +2,7 @@
 
 **Branch:** `feature/phase-11-themes-appearance`\
 **Starting commit:** `bb6702f86ba3afc53aac25bb1f79be1ab1cc121e` (main)\
-**Implementation commit:** recorded after verification below\
+**Implementation commit:** `1cbd046` (`feat: add configurable themes and appearance settings`)\
 **Rust MSRV:** 1.88.0\
 **MCP SDK:** rmcp 3.15.0\
 **Package manager:** npm
@@ -40,6 +40,6 @@ Phase 09 remote AI hosting and its provisional acceptance status were not change
 
 ## Git delivery
 
-- **Implementation commit:** see the commit recorded in the final delivery summary.
+- **Implementation commit:** `1cbd046`.
 - **Push:** completed to `origin/feature/phase-11-themes-appearance`.
 - **Final working-tree status:** clean after the completion-report update.

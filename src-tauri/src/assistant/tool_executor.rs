@@ -7,6 +7,7 @@ use crate::{
     dashboard::DashboardService,
     db::{CollectionStatus, Database},
     error::AppError,
+    market_explorer::MarketExplorerService,
     permissions::{ClientIdentity, PermissionService},
 };
 
@@ -76,6 +77,24 @@ pub(super) async fn execute(
                 .max();
             quality = freshness(observed_at);
             json!(rows)
+        }
+        "get_item_attributes" => {
+            let (item, league, category) = item_args(args)?;
+            let attributes = MarketExplorerService::new(database.clone())
+                .attributes(item, league, category)
+                .await?
+                .ok_or_else(|| {
+                    AppError::InvalidSetting(
+                        "item not found in the requested league and category".into(),
+                    )
+                })?;
+            observed_at = attributes.observed_at.as_deref().and_then(parse_timestamp);
+            quality = if attributes.metadata_available {
+                freshness(observed_at)
+            } else {
+                "unavailable"
+            };
+            json!(attributes)
         }
         "get_item_price" | "get_item_valuation" | "convert_item_price" => {
             let (item, league, category) = item_args(args)?;
@@ -301,6 +320,7 @@ fn required_permission(name: &str) -> Result<&'static str, AppError> {
         "get_leagues"
         | "get_market_overview"
         | "search_market_items"
+        | "get_item_attributes"
         | "get_item_price"
         | "get_item_valuation"
         | "convert_item_price"
@@ -331,6 +351,9 @@ fn summarize(name: &str, data: &Value) -> String {
             "{} matching market items",
             data.as_array().map_or(0, Vec::len)
         ),
+        "get_item_attributes" => {
+            "Locally collected item source attributes and modifier groups".into()
+        }
         "get_price_history" | "get_currency_history" => format!(
             "{} historical observations",
             data.as_array().map_or(0, Vec::len)
@@ -428,4 +451,17 @@ fn now_seconds() -> i64 {
 }
 fn invalid(message: &str) -> AppError {
     AppError::InvalidSetting(message.to_owned())
+}
+
+#[cfg(test)]
+mod item_attributes_tool_tests {
+    use super::required_permission;
+
+    #[test]
+    fn item_attributes_use_the_existing_market_read_permission() {
+        assert_eq!(
+            required_permission("get_item_attributes").unwrap(),
+            "market.read"
+        );
+    }
 }

@@ -6,6 +6,7 @@ use crate::{
     conversion::{ConversionService, ItemValuation},
     db::Database,
     error::AppError,
+    market_explorer::MarketItemAttributes,
 };
 
 #[derive(Debug, Clone, Serialize)]
@@ -41,6 +42,7 @@ pub struct WatchlistEntry {
     pub removed_at: Option<i64>,
     pub enabled: bool,
     pub valuation: Option<ItemValuation>,
+    pub attributes: Option<MarketItemAttributes>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -162,6 +164,10 @@ impl WatchlistService {
                 .conversion
                 .current_valuation(&item_id, &league, &category, currency)
                 .await?;
+            let attributes =
+                crate::market_explorer::MarketExplorerService::new(self.database.clone())
+                    .attributes(&item_id, &league, &category)
+                    .await?;
             output.push(WatchlistEntry {
                 entry_id: r.try_get("entry_id")?,
                 watchlist_id: r.try_get("watchlist_id")?,
@@ -177,6 +183,7 @@ impl WatchlistService {
                 removed_at: r.try_get("removed_at")?,
                 enabled: r.try_get("enabled")?,
                 valuation,
+                attributes,
             });
         }
         Ok(output)
@@ -890,6 +897,52 @@ mod tests {
         let _ = std::fs::remove_file(&path);
         let _ = std::fs::remove_file(path.with_extension("sqlite3-wal"));
         let _ = std::fs::remove_file(path.with_extension("sqlite3-shm"));
+    }
+
+    #[tokio::test]
+    async fn watchlist_entries_include_shared_item_attributes_without_affecting_valuation() {
+        let (db, svc, path) = fixture("attributes").await;
+        sqlx::query("UPDATE market_items SET metadata_json=? WHERE item_id='item:attributes'")
+            .bind(r#"{"explicitModifiers":[{"text":"Adds 4 to 9 damage"}],"corrupted":false}"#)
+            .execute(&db.pool)
+            .await
+            .unwrap();
+        sqlx::query("INSERT INTO current_market_prices(item_id,league_id,source_id,category_id,primary_value,reference_currency,listing_count,observed_at) VALUES('item:attributes','Test League','poe_ninja','unique_weapons',12,'divine',4,strftime('%Y-%m-%dT%H:%M:%fZ','now'))")
+            .execute(&db.pool)
+            .await
+            .unwrap();
+        let watchlist = svc
+            .create("Attributes", None, None, None, None, "desktop")
+            .await
+            .unwrap();
+        svc.add_entry(
+            &watchlist,
+            "item:attributes",
+            "Test League",
+            "unique_weapons",
+            None,
+            None,
+            None,
+            None,
+            None,
+            "desktop",
+        )
+        .await
+        .unwrap();
+        let entries = svc.entries(&watchlist, None, None, false).await.unwrap();
+        assert_eq!(entries.len(), 1);
+        assert_eq!(
+            entries[0]
+                .attributes
+                .as_ref()
+                .unwrap()
+                .explicit_modifiers
+                .as_ref()
+                .unwrap()[0]["text"],
+            "Adds 4 to 9 damage"
+        );
+        assert_eq!(entries[0].valuation.as_ref().unwrap().original_value, 12.0);
+        cleanup(db, path).await;
     }
 
     #[tokio::test]

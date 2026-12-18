@@ -11,6 +11,7 @@ Resource responses distinguish `retrievedAt` (when THOTH generated the response)
 | `get_leagues` | List locally known leagues. |
 | `get_market_overview` | Summarize categories, source health, last collection, item/rate coverage, and freshness for a league. |
 | `search_market_items` | Partial-name search in a league/category with bounded pagination. |
+| `get_item_attributes` | Read locally collected poe.ninja source attributes and modifier groups for an item found through search. Uses `market.read`; never triggers collection. Metadata is not the random rolls for an individual trade listing. |
 | `get_item_price` | Return a saved original valuation and its source metadata. |
 | `get_item_valuation` | Return original valuation and optionally converted valuation. |
 | `convert_item_price` | Explicitly convert a current valuation to a supported currency. |

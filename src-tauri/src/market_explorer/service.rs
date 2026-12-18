@@ -9,6 +9,8 @@ use crate::{
     error::AppError,
 };
 
+use super::attributes::MarketItemAttributes;
+
 const PAGE_SIZE_DEFAULT: u32 = 50;
 const PAGE_SIZE_MAX: u32 = 100;
 const MAX_PAGE: u32 = 100_000;
@@ -81,6 +83,7 @@ pub struct MarketItemDetail {
     pub current_valuation: Option<ItemValuation>,
     pub analytics: ItemAnalytics,
     pub history: Vec<MarketItemHistory>,
+    pub attributes: MarketItemAttributes,
 }
 
 #[derive(Clone)]
@@ -310,14 +313,37 @@ impl MarketExplorerService {
     ) -> Result<Option<MarketItemDetail>, AppError> {
         validate_league(league_id)?;
         validate_category(category_id)?;
-        if item_id.trim().is_empty() || item_id.len() > 200 || item_id.contains('\0') {
+        if item_id.trim().is_empty() || item_id.len() > 200 || item_id.chars().any(char::is_control)
+        {
             return Err(AppError::InvalidSetting("invalid item identifier".into()));
         }
-        let identity = sqlx::query_as::<_, (String,String,Option<String>,String,String)>("SELECT i.item_id,i.item_name,i.base_type,c.category_id,c.display_name FROM market_items i JOIN market_categories c ON c.category_id=i.category_id JOIN current_market_prices p ON p.item_id=i.item_id WHERE i.item_id=? AND p.league_id=? AND p.category_id=? AND c.collection_type='stash'")
+        let identity = sqlx::query_as::<_, (String,String,Option<String>,String,String,Option<String>,Option<String>,Option<String>,i64)>("SELECT i.item_id,i.item_name,i.base_type,c.category_id,c.display_name,i.metadata_json,'poe_ninja',CASE WHEN i.metadata_json IS NULL THEN NULL ELSE i.updated_at END,CASE WHEN i.metadata_json IS NOT NULL AND CAST(strftime('%s',i.updated_at) AS INTEGER)>=CAST(strftime('%s','now') AS INTEGER)-86400 THEN 1 ELSE 0 END FROM market_items i JOIN market_categories c ON c.category_id=i.category_id JOIN current_market_prices p ON p.item_id=i.item_id WHERE i.item_id=? AND p.league_id=? AND p.category_id=? AND c.collection_type='stash'")
             .bind(item_id).bind(league_id).bind(category_id).fetch_optional(&self.database.pool).await?;
-        let Some((item_id, item_name, base_type, category_id, category_name)) = identity else {
+        let Some((
+            item_id,
+            item_name,
+            base_type,
+            category_id,
+            category_name,
+            metadata,
+            source_id,
+            metadata_updated_at,
+            metadata_fresh,
+        )) = identity
+        else {
             return Ok(None);
         };
+        let attributes = attributes_for_identity(
+            item_id.clone(),
+            item_name.clone(),
+            base_type.clone(),
+            category_id.clone(),
+            league_id.to_owned(),
+            source_id,
+            metadata.as_deref(),
+            metadata_updated_at,
+            metadata_fresh != 0,
+        )?;
         let current_valuation = ConversionService::new(self.database.clone())
             .current_valuation(&item_id, league_id, &category_id, target_currency_id)
             .await?;
@@ -365,8 +391,78 @@ impl MarketExplorerService {
             current_valuation,
             analytics,
             history,
+            attributes,
         }))
     }
+
+    pub async fn attributes(
+        &self,
+        item_id: &str,
+        league_id: &str,
+        category_id: &str,
+    ) -> Result<Option<MarketItemAttributes>, AppError> {
+        validate_league(league_id)?;
+        validate_category(category_id)?;
+        if item_id.trim().is_empty() || item_id.len() > 200 || item_id.chars().any(char::is_control)
+        {
+            return Err(AppError::InvalidSetting("invalid item identifier".into()));
+        }
+        let identity = sqlx::query_as::<_, (String, String, Option<String>, Option<String>, Option<String>, Option<String>, i64)>(
+            "SELECT i.item_id,i.item_name,i.base_type,i.metadata_json,'poe_ninja',CASE WHEN i.metadata_json IS NULL THEN NULL ELSE i.updated_at END,CASE WHEN i.metadata_json IS NOT NULL AND CAST(strftime('%s',i.updated_at) AS INTEGER)>=CAST(strftime('%s','now') AS INTEGER)-86400 THEN 1 ELSE 0 END FROM market_items i JOIN current_market_prices p ON p.item_id=i.item_id WHERE i.item_id=? AND p.league_id=? AND p.category_id=? AND i.category_id=?",
+        )
+        .bind(item_id)
+        .bind(league_id)
+        .bind(category_id)
+        .bind(category_id)
+        .fetch_optional(&self.database.pool)
+        .await?;
+        let Some((id, name, base, metadata, source_id, updated_at, metadata_fresh)) = identity
+        else {
+            return Ok(None);
+        };
+        Ok(Some(attributes_for_identity(
+            id,
+            name,
+            base,
+            category_id.to_owned(),
+            league_id.to_owned(),
+            source_id,
+            metadata.as_deref(),
+            updated_at,
+            metadata_fresh != 0,
+        )?))
+    }
+}
+
+fn attributes_for_identity(
+    item_id: String,
+    item_name: String,
+    base_type: Option<String>,
+    category_id: String,
+    league_id: String,
+    source_id: Option<String>,
+    metadata: Option<&str>,
+    observed_at: Option<String>,
+    fresh: bool,
+) -> Result<MarketItemAttributes, AppError> {
+    let freshness = if observed_at.is_none() {
+        "unavailable"
+    } else if fresh {
+        "available"
+    } else {
+        "stale"
+    };
+    Ok(MarketItemAttributes::from_stored(
+        item_id,
+        item_name,
+        base_type,
+        category_id,
+        league_id,
+        source_id,
+        metadata,
+        observed_at,
+        freshness.into(),
+    ))
 }
 
 fn build_where_clause(

@@ -4,7 +4,7 @@ Local-first market intelligence for Path of Exile 2. THOTH owns market collectio
 
 ## Project status
 
-Phase 07 is merged into `main`. Phase 08 assistant and voice integration is being implemented on `feature/phase-08-assistant-voice`. The minimum Rust version remains 1.88.0; `rmcp` remains pinned to 3.15.0.
+Phase 09 remote AI hosting remains on its separate provisional feature branch. Phase 10 item intelligence is being implemented on `feature/phase-10-item-intelligence`. The minimum Rust version remains 1.88.0; `rmcp` remains pinned to 3.15.0.
 
 ## Prerequisites
 

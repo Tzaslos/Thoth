@@ -26,7 +26,11 @@ fn only_numeric_http_loopback_endpoints_are_accepted() {
 #[test]
 fn assistant_registry_contains_only_approved_read_tools() {
     let definitions = tool_registry::definitions();
-    assert_eq!(definitions.len(), 19);
+    assert_eq!(definitions.len(), 20);
+    assert!(definitions.iter().any(|tool| tool
+        .pointer("/function/name")
+        .and_then(serde_json::Value::as_str)
+        == Some("get_item_attributes")));
     assert!(definitions.iter().all(|tool| tool
         .pointer("/function/name")
         .and_then(serde_json::Value::as_str)

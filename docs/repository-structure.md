@@ -68,4 +68,4 @@ thoth/
 
 ## Phase 01 files now present
 
-The Phase 01 foundation paths remain in place. Later phase modules include collection, analytics, MCP, conversion, dashboard, Market Explorer, watchlists/alert analytics, and the assistant/voice layer. Migration 0007 is `src-tauri/migrations/0007_assistant_voice.sql`; assistant backend is `src-tauri/src/assistant/`, voice providers are under `src-tauri/src/voice/`, and shared desktop UI is `src/features/assistant/`. See the [Phase 08 completion report](phase-08-completion-report.md).
+The Phase 01 foundation paths remain in place. Later phase modules include collection, analytics, MCP, conversion, dashboard, Market Explorer and typed item metadata, watchlists/alert analytics, and the assistant/voice layer. Item metadata lives in `src-tauri/src/market_explorer/attributes.rs` and `market_items.metadata_json`; the shared inspector is `src/features/market-explorer/ModifierInspector.tsx`. See the [Phase 10 completion report](phase-10-completion-report.md).

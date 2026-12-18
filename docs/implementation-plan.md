@@ -56,6 +56,10 @@ Implement the approved local-first Lemonade assistant, read-only assistant tool 
 
 Complete Rust, TypeScript, MCP integration and compatibility coverage; exercise Codex plus a second compatible client and local-model MCP host; validate Windows packaging/install/uninstall and backup/restore. Document support matrix, setup, diagnostics, and release limitations. Obtain user testing and acceptance before merge.
 
+## Phase 10 — Item intelligence
+
+Use existing poe.ninja metadata stored in `market_items.metadata_json` to provide bounded typed item attributes in the Market Explorer, detail view, Watchlists, and the `market.read` MCP tool. Preserve partial metadata across collection updates, report provenance and freshness, and keep source-level metadata distinct from individual listing rolls. See [item metadata](item-metadata.md), [modifier inspector](modifier-inspector.md), and the [Phase 10 completion report](phase-10-completion-report.md).
+
 ## Cross-phase requirements
 
 - Use npm scripts and `npm ci`; commit `package.json` and `package-lock.json` together.

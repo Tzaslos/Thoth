@@ -25,6 +25,7 @@ use crate::{
     collection::{CollectionRequest, CollectionService},
     conversion::{ConversionService, CurrencyOption},
     db::{CollectionStatus, Database},
+    market_explorer::MarketExplorerService,
     permissions::{self, ClientIdentity, PermissionService},
 };
 
@@ -400,6 +401,35 @@ impl McpServer {
             .filter_map(|item| parse_timestamp(&item.observed_at))
             .max();
         Ok(output(items, observed, freshness_status(observed)))
+    }
+
+    #[tool(
+        description = "Retrieve locally collected Path of Exile 2 item attributes, modifier groups, requirements and source metadata. Source metadata is not a specific trade listing's random rolls. Missing attributes remain unavailable; no collection or external request is triggered."
+    )]
+    async fn get_item_attributes(
+        &self,
+        Parameters(input): Parameters<ItemInput>,
+        context: RequestContext<rmcp::RoleServer>,
+    ) -> Result<Json<ToolOutput>, McpError> {
+        self.require(&context, "market.read").await?;
+        validate_identifier(&input.item_id, "itemId")?;
+        validate_identifier(&input.league_id, "leagueId")?;
+        validate_identifier(&input.category_id, "categoryId")?;
+        let attributes = MarketExplorerService::new(self.database.clone())
+            .attributes(&input.item_id, &input.league_id, &input.category_id)
+            .await
+            .map_err(database_error)?
+            .ok_or_else(|| invalid("item not found in the requested league and category"))?;
+        let observed = attributes.observed_at.as_deref().and_then(parse_timestamp);
+        Ok(output(
+            attributes,
+            observed,
+            if observed.is_some() {
+                freshness_status(observed)
+            } else {
+                "unavailable".into()
+            },
+        ))
     }
 
     #[tool(

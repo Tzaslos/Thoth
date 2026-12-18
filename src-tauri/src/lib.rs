@@ -108,6 +108,7 @@ pub fn run() {
             commands::get_dashboard_currency_summary,
             commands::search_market_explorer,
             commands::get_market_item_detail,
+            commands::get_market_item_attributes,
             commands::search_valuation_items,
             commands::get_supported_currencies,
             commands::get_item_valuation,

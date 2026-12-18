@@ -1,10 +1,10 @@
 # Phase 09 completion report
 
-**Status:** Implemented and verified on the feature branch; not merged.
-**Branch:** `feature/phase-09-remote-ai-hosting`
-**Baseline:** `f2e5b1317eba3e5f3d7d9d3788e6a8ff75ec2da0`
-**Implementation commit:** recorded below after commit.
-**Final report commit:** recorded below after commit.
+**Status:** Phase 09 implementation reconciled into Phase 12; remote and multi-machine acceptance remains pending.
+**Integration branch:** `feature/phase-12-release` (the original Phase 09 branch is unchanged).
+**Integration baseline:** `5622b537eeaa20911bf9dfaf4f1d473dcb57227` (current main with Phase 11 merged).
+**Reconciled implementation commit:** `16fcf7e` (`feat: implement remote AI hosting and Tailscale connectivity`).
+**Original Phase 09 report:** `ed282f6` content reconciled here.
 
 ## Delivered in this branch
 
@@ -20,7 +20,7 @@
 
 | Check | Result |
 |---|---|
-| Branch/worktree baseline | Started clean from current `origin/main` at `f2e5b131` |
+| Branch/worktree baseline | Original Phase 09 implementation started from `f2e5b131`; Phase 12 reconciliation started clean from `5622b537`. |
 | Rust MSRV / MCP SDK | Preserved Rust 1.88.0 and `rmcp = 3.15.0` |
 | npm package manager | npm only; no package dependency changes intended |
 | Frontend tests | Passed: 31 tests across 10 files |
@@ -46,9 +46,9 @@ Lemonade's current API documentation confirms `GET /v1/models` reports a `downlo
 - The host CLI provides foreground start/Ctrl+C stop, configuration/status, client list/register/rotate/revoke, per-client capability/model grants, and model allowlist management. It does not provide a separate live process-control interface, active-request/queue dashboard, or operational request log viewer.
 - Automated gateway tests do not replace live validation against the MinisForum's Lemonade install, trusted Tailscale HTTPS certificate, same-tailnet policy, shared-device quarantine, or the primary/gaming/cousin installations. No running Lemonade service or registered external clients were used for this verification pass.
 - The Tailscale Serve command and HTTPS endpoint must be configured and verified manually. THOTH does not install services, scheduled tasks, firewall rules, port forwarding, or Tailscale policy.
-- No Phase 10 work was started. Phase 09 must remain on this feature branch until desktop acceptance and explicit merge approval.
+- These automated results describe the original Phase 09 work only. Phase 12 must complete integration, compatibility and release checks before Phase 09 is considered fully accepted; live external-device acceptance remains outstanding.
 
 ## Commit record
 
-- Implementation: pending.
-- Completion report: pending.
+- Implementation: `d539d63`.
+- Completion report: included in the branch tip commit.

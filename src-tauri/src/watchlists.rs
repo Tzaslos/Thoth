@@ -6,6 +6,7 @@ use crate::{
     conversion::{ConversionService, ItemValuation},
     db::Database,
     error::AppError,
+    market_explorer::MarketItemAttributes,
 };
 
 #[derive(Debug, Clone, Serialize)]
@@ -41,6 +42,20 @@ pub struct WatchlistEntry {
     pub removed_at: Option<i64>,
     pub enabled: bool,
     pub valuation: Option<ItemValuation>,
+    pub attributes: Option<MarketItemAttributes>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TrackedItemMatch {
+    pub watchlist_id: String,
+    pub watchlist_name: String,
+    pub entry_id: String,
+    pub item_id: String,
+    pub item_name: String,
+    pub base_type: Option<String>,
+    pub league_id: String,
+    pub category_id: String,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -144,6 +159,41 @@ impl WatchlistService {
             .collect()
     }
 
+    pub async fn find_tracked_items(
+        &self,
+        query: &str,
+        limit: u32,
+    ) -> Result<Vec<TrackedItemMatch>, AppError> {
+        let query = query.trim();
+        if query.is_empty() || query.len() > 200 {
+            return Err(AppError::InvalidSetting(
+                "item search must contain 1 to 200 characters".into(),
+            ));
+        }
+        let rows = sqlx::query("SELECT w.watchlist_id,w.name AS watchlist_name,e.entry_id,e.item_id,i.item_name,i.base_type,e.league_id,e.category_id FROM watchlist_entries e JOIN watchlists w ON w.watchlist_id=e.watchlist_id JOIN market_items i ON i.item_id=e.item_id WHERE w.deleted_at IS NULL AND w.archived_at IS NULL AND e.removed_at IS NULL AND (instr(lower(i.item_name),lower(?))>0 OR instr(lower(COALESCE(i.base_type,'')),lower(?))>0 OR instr(lower(e.item_id),lower(?))>0) ORDER BY w.name,i.item_name,e.league_id,e.category_id LIMIT ?")
+            .bind(query)
+            .bind(query)
+            .bind(query)
+            .bind(i64::from(limit.clamp(1, 100)))
+            .fetch_all(&self.database.pool)
+            .await?;
+        let mut matches = Vec::with_capacity(rows.len());
+        for row in rows {
+            let item_id: String = row.try_get("item_id")?;
+            matches.push(TrackedItemMatch {
+                watchlist_id: row.try_get("watchlist_id")?,
+                watchlist_name: row.try_get("watchlist_name")?,
+                entry_id: row.try_get("entry_id")?,
+                item_id,
+                item_name: row.try_get("item_name")?,
+                base_type: row.try_get("base_type")?,
+                league_id: row.try_get("league_id")?,
+                category_id: row.try_get("category_id")?,
+            });
+        }
+        Ok(matches)
+    }
+
     pub async fn entries(
         &self,
         watchlist_id: &str,
@@ -162,6 +212,10 @@ impl WatchlistService {
                 .conversion
                 .current_valuation(&item_id, &league, &category, currency)
                 .await?;
+            let attributes =
+                crate::market_explorer::MarketExplorerService::new(self.database.clone())
+                    .attributes(&item_id, &league, &category)
+                    .await?;
             output.push(WatchlistEntry {
                 entry_id: r.try_get("entry_id")?,
                 watchlist_id: r.try_get("watchlist_id")?,
@@ -177,6 +231,7 @@ impl WatchlistService {
                 removed_at: r.try_get("removed_at")?,
                 enabled: r.try_get("enabled")?,
                 valuation,
+                attributes,
             });
         }
         Ok(output)
@@ -890,6 +945,52 @@ mod tests {
         let _ = std::fs::remove_file(&path);
         let _ = std::fs::remove_file(path.with_extension("sqlite3-wal"));
         let _ = std::fs::remove_file(path.with_extension("sqlite3-shm"));
+    }
+
+    #[tokio::test]
+    async fn watchlist_entries_include_shared_item_attributes_without_affecting_valuation() {
+        let (db, svc, path) = fixture("attributes").await;
+        sqlx::query("UPDATE market_items SET metadata_json=? WHERE item_id='item:attributes'")
+            .bind(r#"{"explicitModifiers":[{"text":"Adds 4 to 9 damage"}],"corrupted":false}"#)
+            .execute(&db.pool)
+            .await
+            .unwrap();
+        sqlx::query("INSERT INTO current_market_prices(item_id,league_id,source_id,category_id,primary_value,reference_currency,listing_count,observed_at) VALUES('item:attributes','Test League','poe_ninja','unique_weapons',12,'divine',4,strftime('%Y-%m-%dT%H:%M:%fZ','now'))")
+            .execute(&db.pool)
+            .await
+            .unwrap();
+        let watchlist = svc
+            .create("Attributes", None, None, None, None, "desktop")
+            .await
+            .unwrap();
+        svc.add_entry(
+            &watchlist,
+            "item:attributes",
+            "Test League",
+            "unique_weapons",
+            None,
+            None,
+            None,
+            None,
+            None,
+            "desktop",
+        )
+        .await
+        .unwrap();
+        let entries = svc.entries(&watchlist, None, None, false).await.unwrap();
+        assert_eq!(entries.len(), 1);
+        assert_eq!(
+            entries[0]
+                .attributes
+                .as_ref()
+                .unwrap()
+                .explicit_modifiers
+                .as_ref()
+                .unwrap()[0]["text"],
+            "Adds 4 to 9 damage"
+        );
+        assert_eq!(entries[0].valuation.as_ref().unwrap().original_value, 12.0);
+        cleanup(db, path).await;
     }
 
     #[tokio::test]

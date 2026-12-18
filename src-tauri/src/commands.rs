@@ -19,7 +19,8 @@ use crate::{
     db::{CollectionStatus, DataSourceHealth},
     error::{AppError, CommandError},
     market_explorer::{
-        MarketExplorerFilters, MarketExplorerPage, MarketExplorerService, MarketItemDetail,
+        MarketExplorerFilters, MarketExplorerPage, MarketExplorerService, MarketItemAttributes,
+        MarketItemDetail,
     },
     sources::{League, MarketCategory},
 };
@@ -1335,6 +1336,19 @@ pub async fn get_market_item_detail(
             &category_id,
             target_currency_id.as_deref(),
         )
+        .await
+        .map_err(command_error)
+}
+
+#[tauri::command(rename_all = "camelCase")]
+pub async fn get_market_item_attributes(
+    item_id: String,
+    league_id: String,
+    category_id: String,
+    state: State<'_, AppState>,
+) -> Result<Option<MarketItemAttributes>, CommandError> {
+    MarketExplorerService::new(state.database.clone())
+        .attributes(&item_id, &league_id, &category_id)
         .await
         .map_err(command_error)
 }

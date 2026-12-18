@@ -391,7 +391,7 @@ impl Database {
             fetch.http_status == 200 && !fetch.from_cache && !fetch.not_modified;
         let observed_at = fetch.source_observed_at;
         for observation in &overview.observations {
-            upsert_item(&mut tx, observation).await?;
+            upsert_item(&mut tx, observation, observed_at).await?;
             if category.collection_type == "stash" {
                 upsert_current_price(&mut tx, job_id, league, category, observation, observed_at)
                     .await?;
@@ -1091,24 +1091,84 @@ impl Database {
 async fn upsert_item(
     tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
     observation: &MarketObservation,
+    observed_at: i64,
 ) -> Result<(), AppError> {
+    let merged_metadata = if let Some(incoming) = observation.metadata_json.as_deref() {
+        let existing: Option<String> =
+            sqlx::query_scalar("SELECT metadata_json FROM market_items WHERE item_id=?")
+                .bind(&observation.item_id)
+                .fetch_optional(&mut **tx)
+                .await?
+                .flatten();
+        Some(merge_metadata_json(existing.as_deref(), incoming))
+    } else {
+        None
+    };
     sqlx::query(
         "INSERT INTO market_items (item_id, item_name, base_type, category_id, details_id, metadata_json) VALUES (?, ?, ?, ?, ?, ?) \
          ON CONFLICT(item_id) DO UPDATE SET item_name = excluded.item_name, \
          base_type = COALESCE(excluded.base_type, market_items.base_type), \
          details_id = COALESCE(excluded.details_id, market_items.details_id), \
          metadata_json = COALESCE(excluded.metadata_json, market_items.metadata_json), \
-         updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')",
+         updated_at = CASE WHEN excluded.metadata_json IS NOT NULL THEN strftime('%Y-%m-%dT%H:%M:%fZ', ?,'unixepoch') ELSE market_items.updated_at END",
     )
     .bind(&observation.item_id)
     .bind(&observation.name)
     .bind(&observation.base_type)
     .bind(&observation.category_id)
     .bind(&observation.details_id)
-    .bind(&observation.metadata_json)
+    .bind(merged_metadata)
+    .bind(observed_at)
     .execute(&mut **tx)
     .await?;
+    if observation.metadata_json.is_some() {
+        sqlx::query("UPDATE market_items SET updated_at=strftime('%Y-%m-%dT%H:%M:%fZ', ?,'unixepoch') WHERE item_id=?")
+            .bind(observed_at)
+            .bind(&observation.item_id)
+            .execute(&mut **tx)
+            .await?;
+    }
     Ok(())
+}
+
+fn merge_metadata_json(existing: Option<&str>, incoming: &str) -> String {
+    let Ok(mut next) = serde_json::from_str::<serde_json::Value>(incoming) else {
+        return existing.unwrap_or(incoming).to_owned();
+    };
+    if !next.is_object() {
+        return existing.unwrap_or(incoming).to_owned();
+    }
+    if let (Some(previous), Some(next_object)) = (
+        existing.and_then(|raw| serde_json::from_str::<serde_json::Value>(raw).ok()),
+        next.as_object_mut(),
+    ) {
+        if let Some(previous_object) = previous.as_object() {
+            for (key, value) in previous_object {
+                next_object
+                    .entry(key.clone())
+                    .or_insert_with(|| value.clone());
+            }
+        }
+    }
+    serde_json::to_string(&next).unwrap_or_else(|_| incoming.to_owned())
+}
+
+#[cfg(test)]
+mod item_metadata_merge_tests {
+    use super::merge_metadata_json;
+    use serde_json::json;
+
+    #[test]
+    fn partial_or_absent_metadata_keeps_previously_collected_fields() {
+        let merged: serde_json::Value = serde_json::from_str(&merge_metadata_json(
+            Some(r#"{"explicitModifiers":[{"text":"old"}],"variant":"A"}"#),
+            r#"{"variant":"B"}"#,
+        ))
+        .unwrap();
+        assert_eq!(merged["explicitModifiers"][0]["text"], "old");
+        assert_eq!(merged["variant"], "B");
+        assert_eq!(json!(merge_metadata_json(None, "{}")), "{}");
+    }
 }
 
 async fn upsert_current_price(

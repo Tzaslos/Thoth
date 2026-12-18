@@ -166,6 +166,112 @@ async fn explorer_filters_search_sorts_paginates_and_uses_indexed_league_categor
 }
 
 #[tokio::test]
+async fn local_attribute_lookup_validates_scope_and_returns_metadata_freshness() {
+    let path = test_path();
+    let database = Database::connect(&path).await.unwrap();
+    sqlx::query("INSERT INTO leagues(league_id,name) VALUES('Explorer League','Explorer League')")
+        .execute(&database.pool)
+        .await
+        .unwrap();
+    add_item(
+        &database,
+        "item:weapon:attributes",
+        "Attribute Blade",
+        "Runic Blade",
+        "unique_weapons",
+        42.0,
+        "divine",
+        3,
+        "2026-12-17T12:00:00Z",
+    )
+    .await;
+    sqlx::query("UPDATE market_items SET metadata_json=?,updated_at='2026-12-17T12:00:00Z' WHERE item_id=?")
+        .bind(r#"{"variant":"Dusk","corrupted":true,"implicitModifiers":[{"text":"Implicit"}],"unknown":{"retained":7}}"#)
+        .bind("item:weapon:attributes")
+        .execute(&database.pool)
+        .await
+        .unwrap();
+    let service = MarketExplorerService::new(database.clone());
+    let attributes = service
+        .attributes(
+            "item:weapon:attributes",
+            "Explorer League",
+            "unique_weapons",
+        )
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(attributes.metadata_available);
+    assert_eq!(attributes.metadata_status, "available");
+    assert_eq!(attributes.variant.as_ref().unwrap(), "Dusk");
+    assert_eq!(
+        attributes.implicit_modifiers.as_ref().unwrap()[0]["text"],
+        "Implicit"
+    );
+    assert_eq!(attributes.freshness, "stale");
+    assert!(service
+        .attributes("missing", "Explorer League", "unique_weapons")
+        .await
+        .unwrap()
+        .is_none());
+    assert!(service
+        .attributes("item:weapon:attributes", "Explorer League", "currency")
+        .await
+        .unwrap()
+        .is_none());
+    assert!(service
+        .attributes("", "Explorer League", "unique_weapons")
+        .await
+        .is_err());
+
+    sqlx::query("UPDATE current_market_prices SET observed_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE item_id=?")
+        .bind("item:weapon:attributes")
+        .execute(&database.pool)
+        .await
+        .unwrap();
+    sqlx::query(
+        "UPDATE market_items SET updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE item_id=?",
+    )
+    .bind("item:weapon:attributes")
+    .execute(&database.pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        service
+            .attributes(
+                "item:weapon:attributes",
+                "Explorer League",
+                "unique_weapons"
+            )
+            .await
+            .unwrap()
+            .unwrap()
+            .freshness,
+        "available"
+    );
+    sqlx::query("UPDATE market_items SET metadata_json=? WHERE item_id=?")
+        .bind("{broken")
+        .bind("item:weapon:attributes")
+        .execute(&database.pool)
+        .await
+        .unwrap();
+    let detail = service
+        .detail(
+            "item:weapon:attributes",
+            "Explorer League",
+            "unique_weapons",
+            None,
+        )
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(detail.attributes.metadata_status, "invalid_json");
+    assert!(detail.current_valuation.is_some());
+    drop(database);
+    clean(&path).await;
+}
+
+#[tokio::test]
 async fn valuation_sort_and_bounds_require_one_reference_currency() {
     let path = test_path();
     let database = Database::connect(&path).await.unwrap();

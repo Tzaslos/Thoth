@@ -7,6 +7,7 @@ use crate::{
     dashboard::DashboardService,
     db::{CollectionStatus, Database},
     error::AppError,
+    market_explorer::MarketExplorerService,
     permissions::{ClientIdentity, PermissionService},
 };
 
@@ -76,6 +77,42 @@ pub(super) async fn execute(
                 .max();
             quality = freshness(observed_at);
             json!(rows)
+        }
+        "find_tracked_items" => {
+            let query = required_str(args, "query")?;
+            if query.trim().is_empty() || query.len() > 200 {
+                return Err(invalid("query must contain 1 to 200 characters"));
+            }
+            let matches = crate::watchlists::WatchlistService::new(database.clone())
+                .find_tracked_items(
+                    query,
+                    optional_u32(args, "limit").unwrap_or(25).clamp(1, 100),
+                )
+                .await?;
+            quality = if matches.is_empty() {
+                "unavailableSourceData"
+            } else {
+                "available"
+            };
+            json!({"query":query,"matchCount":matches.len(),"matches":matches})
+        }
+        "get_item_attributes" => {
+            let (item, league, category) = item_args(args)?;
+            let attributes = MarketExplorerService::new(database.clone())
+                .attributes(item, league, category)
+                .await?
+                .ok_or_else(|| {
+                    AppError::InvalidSetting(
+                        "item not found in the requested league and category".into(),
+                    )
+                })?;
+            observed_at = attributes.observed_at.as_deref().and_then(parse_timestamp);
+            quality = if attributes.metadata_available {
+                freshness(observed_at)
+            } else {
+                "unavailable"
+            };
+            json!(attributes)
         }
         "get_item_price" | "get_item_valuation" | "convert_item_price" => {
             let (item, league, category) = item_args(args)?;
@@ -301,6 +338,7 @@ fn required_permission(name: &str) -> Result<&'static str, AppError> {
         "get_leagues"
         | "get_market_overview"
         | "search_market_items"
+        | "get_item_attributes"
         | "get_item_price"
         | "get_item_valuation"
         | "convert_item_price"
@@ -313,6 +351,7 @@ fn required_permission(name: &str) -> Result<&'static str, AppError> {
         | "get_item_volatility"
         | "get_market_movers"
         | "get_dashboard_currency_summary" => Ok("market.analytics.read"),
+        "find_tracked_items" => Ok("watchlist.read"),
         "get_data_sources" => Ok("sources.read"),
         "get_collection_status" | "get_dashboard_summary" | "get_dashboard_activity" => {
             Ok("collection.status.read")
@@ -331,6 +370,13 @@ fn summarize(name: &str, data: &Value) -> String {
             "{} matching market items",
             data.as_array().map_or(0, Vec::len)
         ),
+        "find_tracked_items" => format!(
+            "{} matching tracked items across saved leagues",
+            data.get("matchCount").and_then(Value::as_u64).unwrap_or(0)
+        ),
+        "get_item_attributes" => {
+            "Locally collected item source attributes and modifier groups".into()
+        }
         "get_price_history" | "get_currency_history" => format!(
             "{} historical observations",
             data.as_array().map_or(0, Vec::len)
@@ -428,4 +474,17 @@ fn now_seconds() -> i64 {
 }
 fn invalid(message: &str) -> AppError {
     AppError::InvalidSetting(message.to_owned())
+}
+
+#[cfg(test)]
+mod item_attributes_tool_tests {
+    use super::required_permission;
+
+    #[test]
+    fn item_attributes_use_the_existing_market_read_permission() {
+        assert_eq!(
+            required_permission("get_item_attributes").unwrap(),
+            "market.read"
+        );
+    }
 }

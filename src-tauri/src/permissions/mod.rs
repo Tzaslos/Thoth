@@ -803,6 +803,7 @@ mod tests {
             .authorize(&desktop, "market.history.read")
             .await
             .unwrap());
+        assert!(service.authorize(&desktop, "watchlist.read").await.unwrap());
         assert!(!service.authorize(&desktop, "market.refresh").await.unwrap());
         assert!(!service
             .authorize(
@@ -840,7 +841,8 @@ mod tests {
                 "market.analytics.read",
                 "market.history.read",
                 "market.read",
-                "sources.read"
+                "sources.read",
+                "watchlist.read"
             ]
         );
         drop(service);

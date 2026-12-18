@@ -46,6 +46,28 @@ async fn seed_client(
     pool.close().await;
 }
 
+async fn seed_attribute_fixtures(database: &std::path::Path) {
+    let options = SqliteConnectOptions::new()
+        .filename(database)
+        .foreign_keys(true);
+    let pool = SqlitePool::connect_with(options).await.unwrap();
+    sqlx::query(
+        "INSERT INTO leagues(league_id,name) VALUES('Attribute League','Attribute League')",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    sqlx::query("INSERT OR IGNORE INTO data_sources(source_id,name,base_url) VALUES('poe_ninja','poe.ninja','https://poe.ninja')")
+        .execute(&pool).await.unwrap();
+    sqlx::query("INSERT OR IGNORE INTO market_categories(category_id,display_name,api_category,collection_type) VALUES('unique_weapons','Unique Weapons','unique_weapons','stash')")
+        .execute(&pool).await.unwrap();
+    sqlx::query("INSERT INTO market_items(item_id,item_name,base_type,category_id,metadata_json) VALUES('attribute-item','Sample Blade','Runic Blade','unique_weapons', '{\"explicitModifiers\":[{\"text\":\"Adds 10 to 20 damage\",\"range\":[10,20]}]}'),('attribute-item-no-metadata','Unknown Blade','Broad Sword','unique_weapons',NULL)")
+        .execute(&pool).await.unwrap();
+    sqlx::query("INSERT INTO current_market_prices(item_id,league_id,source_id,category_id,primary_value,reference_currency,listing_count,observed_at) VALUES('attribute-item','Attribute League','poe_ninja','unique_weapons',10,'divine',1,strftime('%Y-%m-%dT%H:%M:%fZ','now')),('attribute-item-no-metadata','Attribute League','poe_ninja','unique_weapons',5,'divine',1,strftime('%Y-%m-%dT%H:%M:%fZ','now'))")
+        .execute(&pool).await.unwrap();
+    pool.close().await;
+}
+
 fn temporary_database(label: &str) -> std::path::PathBuf {
     let unique = SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -155,6 +177,14 @@ async fn stdio_supports_initialization_tools_resources_and_keeps_stdout_protocol
     assert!(tools
         .iter()
         .any(|tool| tool["name"] == "convert_item_price"));
+    let attributes_tool = tools
+        .iter()
+        .find(|tool| tool["name"] == "get_item_attributes")
+        .expect("item attributes MCP tool is discoverable");
+    assert_eq!(
+        attributes_tool["inputSchema"]["required"],
+        serde_json::json!(["itemId", "leagueId", "categoryId"])
+    );
     assert!(tools
         .iter()
         .all(|tool| tool["inputSchema"].is_object() && tool["outputSchema"].is_object()));
@@ -195,6 +225,7 @@ async fn streamable_http_initializes_and_serves_tools_and_resources_on_loopback(
         &["market.read", "sources.read", "collection.status.read"],
     )
     .await;
+    seed_attribute_fixtures(&database).await;
     let probe = TcpListener::bind(("127.0.0.1", 0)).expect("reserve local port");
     let port = probe.local_addr().unwrap().port();
     drop(probe);
@@ -339,6 +370,77 @@ async fn streamable_http_initializes_and_serves_tools_and_resources_on_loopback(
     assert!(call.status().is_success());
     let call: serde_json::Value = call.json().await.expect("parse tools/call result");
     assert!(call["result"]["structuredContent"]["data"].is_array());
+
+    let attributes_call = |id, item_id: &str| {
+        rpc(
+            id,
+            "tools/call",
+            serde_json::json!({
+                "name":"get_item_attributes",
+                "arguments":{"itemId":item_id,"leagueId":"Attribute League","categoryId":"unique_weapons"}
+            }),
+        )
+    };
+    let attributes = client
+        .post(&endpoint)
+        .bearer_auth(HTTP_TOKEN)
+        .header("origin", format!("http://127.0.0.1:{port}"))
+        .header("accept", "application/json, text/event-stream")
+        .header("mcp-protocol-version", "2025-11-25")
+        .json(&attributes_call(7, "attribute-item"))
+        .send()
+        .await
+        .unwrap()
+        .json::<serde_json::Value>()
+        .await
+        .unwrap();
+    assert_eq!(
+        attributes["result"]["structuredContent"]["data"]["explicitModifiers"][0]["text"],
+        "Adds 10 to 20 damage"
+    );
+    let missing_metadata = client
+        .post(&endpoint)
+        .bearer_auth(HTTP_TOKEN)
+        .header("origin", format!("http://127.0.0.1:{port}"))
+        .header("accept", "application/json, text/event-stream")
+        .header("mcp-protocol-version", "2025-11-25")
+        .json(&attributes_call(8, "attribute-item-no-metadata"))
+        .send()
+        .await
+        .unwrap()
+        .json::<serde_json::Value>()
+        .await
+        .unwrap();
+    assert_eq!(
+        missing_metadata["result"]["structuredContent"]["data"]["metadataStatus"],
+        "unavailable"
+    );
+    let invalid_item = client
+        .post(&endpoint)
+        .bearer_auth(HTTP_TOKEN)
+        .header("origin", format!("http://127.0.0.1:{port}"))
+        .header("accept", "application/json, text/event-stream")
+        .header("mcp-protocol-version", "2025-11-25")
+        .json(&attributes_call(9, ""))
+        .send()
+        .await
+        .unwrap()
+        .json::<serde_json::Value>()
+        .await
+        .unwrap();
+    assert!(invalid_item["error"].is_object() || invalid_item["result"]["isError"] == true);
+    let pool = SqlitePool::connect_with(SqliteConnectOptions::new().filename(&database))
+        .await
+        .unwrap();
+    let collection_jobs: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM collection_jobs")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(
+        collection_jobs, 0,
+        "attribute lookup must not trigger collection"
+    );
+    pool.close().await;
 
     let invalid_request = client
         .post(&endpoint)

@@ -1,5 +1,13 @@
 # Change log
 
+## Phase 10 — Item intelligence and modifier inspector
+
+- Reused the existing poe.ninja `market_items.metadata_json` record through a bounded typed Rust attributes model; partial collection payloads merge into prior metadata so omitted optional fields do not erase known attributes.
+- Extended Market Explorer detail and local lazy hover inspection, added expandable Watchlist attribute rows, and exposed `get_market_item_attributes` through Tauri and MCP under the existing `market.read` permission.
+- Added metadata provenance, timestamp/freshness, honest unavailable states, structured modifier display and public-source versus individual trade listing caveats.
+- Added a local assistant lookup across active watchlists and saved leagues so item detail questions use the entry's exact league and category rather than guessing from the selected league.
+- Verification and known limits are recorded in [Phase 10 completion report](docs/phase-10-completion-report.md).
+
 ## 2026-12-18 — Phase 08 assistant and voice integration
 
 - Added a loopback-only Lemonade client, model discovery and manual tool-calling probe, streaming chat, cancellation, bounded read-tool orchestration, local conversations and migration 0007.

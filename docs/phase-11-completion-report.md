@@ -43,3 +43,9 @@ Phase 09 remote AI hosting and its provisional acceptance status were not change
 - **Implementation commit:** `1cbd046`.
 - **Push:** completed to `origin/feature/phase-11-themes-appearance`.
 - **Final working-tree status:** clean after the completion-report update.
+
+## Acceptance correction — shared sidebar sizing
+
+Removed fixed `w-[248px]` and `ml-[248px]` utilities. The sidebar width and main content offset now both follow `--sidebar-width`; the narrow breakpoint retains its 68px expanded sidebar and matching content margin. Added a regression test that guards the shared variable in desktop and narrow CSS rules.
+
+**Correction verification:** npm tests passed (45 tests across 14 files); the frontend production build passed; the Windows Tauri debug build produced `src-tauri/target/debug/thoth.exe`. Browser layout checks measured expanded desktop at 248px/248px, collapsed desktop at 76px/76px, and expanded narrow layout at 68px/68px. The browser viewport was restored after the check.

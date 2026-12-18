@@ -68,7 +68,7 @@ html, body, #root { min-height: 100%; background: var(--background); color: var(
 body { margin: 0; min-width: 320px; min-height: 100vh; }
 .app-shell { display: flow-root; min-height: 100vh; background: var(--background); color: var(--text-primary); }
 .sidebar { width: var(--sidebar-width); height: 100vh; overflow-y: auto; background: var(--surface); border-color: var(--border); transition: width 160ms ease; }
-.main-content { min-width: 0; background: var(--background); }
+.main-content { min-width: 0; margin-left: var(--sidebar-width); background: var(--background); }
 .analytics-page { min-width: 0; }
 button { font: inherit; cursor: pointer; }
 button:disabled { cursor: default; }
@@ -117,5 +117,5 @@ html[data-sidebar="collapsed"] .sidebar .nav-item { justify-content: center; pad
   html[data-sidebar="expanded"] { --sidebar-width: 68px; }
   .sidebar .brand-copy, .sidebar .nav-label, .sidebar .sidebar-group-label, .sidebar .sidebar-info { display: none; }
   .sidebar .nav-item { justify-content: center; padding-inline: 0.5rem; }
-  .main-content { margin-left: var(--sidebar-width) !important; }
+  .main-content { margin-left: var(--sidebar-width); }
 }

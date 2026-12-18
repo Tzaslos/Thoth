@@ -104,7 +104,7 @@ function AppShell() {
 
   return (
     <div className="app-shell min-h-screen bg-ink text-paper">
-      <aside className="sidebar fixed inset-y-0 left-0 z-10 flex w-[248px] flex-col border-r border-line bg-panel" aria-label="Application sidebar">
+      <aside className="sidebar fixed inset-y-0 left-0 z-10 flex flex-col border-r border-line bg-panel" aria-label="Application sidebar">
         <div className="flex h-[76px] items-center gap-3 border-b border-line px-6">
           <div className="brand-mark grid h-9 w-9 place-items-center rounded-xl border border-moss/25 bg-moss/10 text-moss">
             <Sparkles size={18} strokeWidth={1.8} />
@@ -171,7 +171,7 @@ function AppShell() {
         </div>
       </aside>
 
-      <main className="main-content ml-[248px] min-h-screen">
+      <main className="main-content min-h-screen">
         <header className="topbar flex h-[76px] items-center justify-between border-b border-line px-9">
           <div className="flex items-center gap-2 text-[12px] text-muted">
             <span>THOTH</span><span className="text-disabled">/</span><span className="text-paper">{activePage}</span>

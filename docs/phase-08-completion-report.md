@@ -126,6 +126,38 @@ Transcription tests now reject HTTP-success responses with missing or whitespace
 | `cargo fmt --all -- --check` | Passed with the installed stable formatter. Rust 1.88.0 remains unchanged; its rustfmt component is not installed. |
 | Windows Tauri development build | Compiled and launched successfully. |
 | Rust MCP dependency | `rmcp` remains 3.15.0. |
+
+### Recipe-default eligibility revision
+
+Follow-up review confirmed that Lemonade recipes define deployment defaults when there is no explicit deployment label. THOTH now resolves explicit deployment first, then recognized recipe defaults (`llamacpp`, `flm`, `ryzenai-llm`, `vllm`, and `cloud` to chat; `whispercpp` to transcription; `kokoro` to TTS). Capability labels are kept separate. An explicit deployment overrides a conflicting recipe default. The backend validates effective chat deployment before accepting chat requests or tool-calling probes; probes additionally require the `tool-calling` capability, and a successful real probe remains mandatory before tools are exposed.
+
+Rust returns explicit, inferred, and effective deployment values and capabilities to the frontend. Selectors use that data, keep all downloaded models visible, and disable only those that do not qualify for the selected task. Qwen with an `flm` recipe and `tool-calling` capability is eligible for chat and tool-calling testing without an explicit `chat` label. Dedicated transcription still requires effective `transcription`; `chat-transcription` and `realtime-transcription` do not grant file-transcription eligibility. Non-empty transcription validation and device-removed error classification are preserved.
+
+| Check | Result |
+|---|---|
+| `npm test` | Passed: 8 files, 18 tests. |
+| `npm run build` | Passed; Vite reports an 844.43 kB minified JavaScript chunk advisory (500 kB threshold). |
+| `cargo +1.88.0 test --all-targets --offline -- --test-threads=1` | Passed: 75 library tests and 2 MCP transport integration tests. |
+| `cargo +1.88.0 check --all-targets --offline` | Passed. |
+| `cargo fmt --all -- --check` | Passed with installed stable rustfmt; Rust 1.88.0 remains unchanged. |
+| Windows Tauri development build | Compiled and launched successfully. |
+| `rmcp` | Remains 3.15.0. |
 | `git diff --check` | Passed. |
 
 All downloaded models are visible in the Assistant model pickers. Task-compatible models remain selectable; models whose labels do not qualify for that task are listed as disabled choices with the missing label explained. This keeps Qwen discoverable without presenting its current `tool-calling` label as a substitute for `chat`. The tool test explains that both `chat` and `tool-calling` labels are required. The settings selector stays within its card, and frontend verification passed 18 tests after this adjustment.
+
+### Recipe-aware Lemonade deployment defaults
+
+Model eligibility now resolves deployment from an explicit `chat`, `transcription`, or `tts` label first, then from a recognized Lemonade recipe only when no explicit deployment label exists. Defaults include `llamacpp`, `flm`, `ryzenai-llm`, `vllm`, and `cloud` as chat; `whispercpp` as transcription; and `kokoro` as TTS. Capability labels remain separate from deployment labels. `chat-transcription` and `realtime-transcription` do not imply file transcription. Rust returns explicit, inferred, and effective deployment modes plus advertised capabilities, and the frontend bases eligibility on those returned fields. All downloaded models remain visible in the selectors; ineligible choices are disabled.
+
+Tool-calling probes require effective chat deployment and the `tool-calling` capability. A successful real runtime probe is still required before THOTH exposes tools to that model. Empty transcription results remain invalid, and provider error classifications including device-removed are retained.
+
+| Check | Result |
+|---|---|
+| `npm test` | Passed: 8 files, 18 tests. |
+| `npm run build` | Passed; Vite reports an 844.43 kB minified JavaScript chunk advisory (500 kB threshold). |
+| `cargo +1.88.0 test --all-targets --offline -- --test-threads=1` | Passed: 75 library tests and 2 MCP transport integration tests. |
+| `cargo +1.88.0 check --all-targets --offline` | Passed. |
+| `cargo fmt --all -- --check` | Passed with the installed stable formatter. Rust 1.88.0 remains unchanged; its rustfmt component is not installed. |
+| Windows Tauri development build | Compiled and launched successfully. |
+| Rust MCP dependency | `rmcp` remains 3.15.0. |

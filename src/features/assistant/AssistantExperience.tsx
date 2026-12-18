@@ -6,11 +6,11 @@ import { blobToMonoPcm16Wav } from "./audio";
 
 type Message = { messageId: string; role: string; content: string; toolName?: string | null; toolDataJson?: string | null; createdAt: string };
 type Conversation = { conversationId: string; title: string; messageCount: number };
-type Model = { id: string; downloaded: boolean; labels: string[]; recipe?: string | null; supportedBackends: string[]; maxContextWindow?: number | null; contextLength?: number | null; components: unknown[]; checkpointStatus?: unknown; recipeOptions: Record<string, unknown> };
+type Model = { id: string; downloaded: boolean; labels: string[]; recipe?: string | null; effectiveDeployment?: string | null; supportedBackends: string[]; maxContextWindow?: number | null; contextLength?: number | null; components: unknown[]; checkpointStatus?: unknown; recipeOptions: Record<string, unknown> };
 type ToolCallingCapability = { modelId: string; toolCallingSupported: boolean; testedAt?: string | null; failureReason?: string | null };
 type AssistantEvent = { requestId: string; conversationId: string; event: string; content?: string; toolName?: string; description?: string; status?: string; result?: unknown; observedAt?: number; qualityStatus?: string };
 
-const isChatModel = (model: Model) => model.downloaded && model.labels.some((label) => label.toLowerCase() === "chat");
+const isChatModel = (model: Model) => model.downloaded && model.effectiveDeployment === "chat";
 
 export function AssistantExperience({ full, visible, onExpand, onClose }: { full: boolean; visible:boolean; onExpand: () => void; onClose: () => void }) {
   const [conversations, setConversations] = useState<Conversation[]>([]);

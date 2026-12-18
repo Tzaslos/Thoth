@@ -7,7 +7,7 @@ const invoke = vi.hoisted(() => vi.fn());
 vi.mock("@tauri-apps/api/core", () => ({ invoke }));
 vi.mock("./audio", () => ({ blobToMonoPcm16Wav: vi.fn(async () => "d2F2") }));
 
-const model = (id: string, labels: string[], downloaded = true) => ({ id, downloaded, labels, recipe: "flm", supportedBackends: ["CPU"], maxContextWindow: 8192, contextLength: 4096, components: [], recipeOptions: {} });
+const model = (id: string, labels: string[], downloaded = true, effectiveDeployment: string | null = "chat") => { const explicitDeployment = labels.find((label) => ["chat", "transcription", "tts"].includes(label)) ?? null; const recipe = effectiveDeployment === "chat" ? "flm" : effectiveDeployment === "transcription" ? "whispercpp" : effectiveDeployment === "tts" ? "kokoro" : "unknown-recipe"; return { id, downloaded, labels, recipe, explicitDeployment, inferredDeployment: explicitDeployment ? null : effectiveDeployment, effectiveDeployment, capabilities: labels.filter((label) => !["chat", "transcription", "tts"].includes(label)), supportedBackends: ["CPU"], maxContextWindow: 8192, contextLength: 4096, components: [], recipeOptions: {} }; };
 const settings = [
   { key: "assistant_model_id", value: "chat-one" },
   { key: "assistant_whisper_model_id", value: "speech-one" },
@@ -20,7 +20,7 @@ describe("AssistantSettings model selection", () => {
   it("discovers by advertised task, refreshes on demand, and saves each model independently", async () => {
     invoke.mockImplementation(async (command: string) => {
       if (command === "assistant_get_settings") return settings;
-      if (command === "assistant_refresh_models" || command === "assistant_get_models") return [model("chat-one", ["chat"]), model("chat-two", ["chat"]), model("speech-one", ["transcription"]), model("tts-one", ["tts"]), model("not-downloaded", ["chat"], false), model("embed-only", ["embeddings"])];
+      if (command === "assistant_refresh_models" || command === "assistant_get_models") return [model("chat-one", ["chat"]), model("chat-two", ["chat"]), model("speech-one", ["transcription"], true, "transcription"), model("tts-one", ["tts"], true, "tts"), model("not-downloaded", ["chat"], false), model("embed-only", ["embeddings"], true, null)];
       if (command === "assistant_get_model_details") return { model: model("chat-one", ["chat"]), effectiveOptions: { effective: { backend: "CPU", device: "cpu" } }, detailSupported: true, optionsSupported: true };
       if (command === "assistant_get_model_task_capability") return { modelId: "chat-one", taskType: "tool_calling", testStatus: null };
       return null;
@@ -38,14 +38,14 @@ describe("AssistantSettings model selection", () => {
     expect((screen.getByRole("combobox", { name: "Speech generation model" }) as HTMLSelectElement).value).toBe("tts-one");
   });
 
-  it("uses the same strict Lemonade task-label rules as the backend", async () => {
+  it("uses Rust effective deployment and capability metadata for task filtering", async () => {
     const models = [
       model("chat-tool", ["chat", "tool-calling"]),
-      model("tool-only", ["tool-calling"]),
-      model("chat-transcription-only", ["chat-transcription"]),
-      model("transcription", ["transcription"]),
-      model("realtime-only", ["realtime-transcription"]),
-      model("tts", ["tts"]),
+      model("tool-only", ["tool-calling"], true, "chat"),
+      model("chat-transcription-only", ["chat-transcription"], true, "chat"),
+      model("transcription", ["transcription"], true, "transcription"),
+      model("realtime-only", ["realtime-transcription"], true, "chat"),
+      model("tts", ["tts"], true, "tts"),
     ];
     invoke.mockImplementation(async (command: string) => {
       if (command === "assistant_get_settings") return settings.map((item) => item.key === "assistant_model_id" ? { ...item, value: "chat-tool" } : item);
@@ -59,15 +59,15 @@ describe("AssistantSettings model selection", () => {
     const transcription = screen.getByRole("combobox", { name: "Speech recognition model" }) as HTMLSelectElement;
     const tts = screen.getByRole("combobox", { name: "Speech generation model" }) as HTMLSelectElement;
     const optionValues = (select: HTMLSelectElement) => Array.from(select.options).filter((option) => !option.disabled).map((option) => option.value);
-    expect(optionValues(chat)).toEqual(["", "chat-tool"]);
+    expect(optionValues(chat)).toEqual(["", "chat-tool", "tool-only", "chat-transcription-only", "realtime-only"]);
     expect(optionValues(transcription)).toEqual(["", "transcription"]);
     expect(optionValues(tts)).toEqual(["", "tts"]);
-    expect(Array.from(chat.options).find((option) => option.value === "tool-only")?.disabled).toBe(true);
+    expect(Array.from(transcription.options).find((option) => option.value === "chat-transcription-only")?.disabled).toBe(true);
     expect(screen.getByRole("button", { name: "Test tool calling" }).hasAttribute("disabled")).toBe(false);
   });
 
   it("runs transcription and local speech tests only after explicit user actions", async () => {
-    const models = [model("chat-one", ["chat"]), model("speech-one", ["transcription"]), model("tts-one", ["tts"])];
+    const models = [model("chat-one", ["chat"]), model("speech-one", ["transcription"], true, "transcription"), model("tts-one", ["tts"], true, "tts")];
     invoke.mockImplementation(async (command: string) => {
       if (command === "assistant_get_settings") return settings;
       if (command === "assistant_refresh_models") return models;
@@ -87,7 +87,7 @@ describe("AssistantSettings model selection", () => {
     await waitFor(() => expect(invoke).toHaveBeenCalledWith("assistant_test_tts", { modelId: "tts-one" }));
   });
 
-  it("keeps an ineligible saved model visible without overflowing and explains the disabled tool test", async () => {
+  it("keeps Qwen visible using its inferred FLM deployment and shows runtime eligibility", async () => {
     const qwen = model("Qwen3-Coder-30B-A3B-Instruct-GGUF", ["coding", "tool-calling"]);
     invoke.mockImplementation(async (command: string) => {
       if (command === "assistant_get_settings") return settings.map((item) => item.key === "assistant_model_id" ? { ...item, value: qwen.id } : item);
@@ -98,10 +98,11 @@ describe("AssistantSettings model selection", () => {
     });
     render(<AssistantSettings />);
     const select = await screen.findByRole("combobox", { name: "Reasoning model" }) as HTMLSelectElement;
-    expect(Array.from(select.options).some((option) => option.text.includes("Qwen3-Coder-30B-A3B-Instruct-GGUF") && option.disabled)).toBe(true);
+    expect(Array.from(select.options).some((option) => option.text === qwen.id && !option.disabled)).toBe(true);
     expect(select.className).toContain("w-full");
-    expect(screen.getByText("The saved model is downloaded but does not advertise this capability.")).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Test tool calling" }).hasAttribute("disabled")).toBe(true);
-    expect(screen.getByText("This test needs a model labeled both chat and tool-calling.")).toBeTruthy();
+    expect(screen.getAllByText(/Inferred deployment from recipe:/).some((element) => element.textContent?.includes("chat"))).toBe(true);
+    expect(screen.getAllByText(/Eligible:/).some((element) => element.textContent?.includes("Eligible: Yes"))).toBe(true);
+    expect(screen.getAllByText(/Runtime test:/).some((element) => element.textContent?.includes("Not tested"))).toBe(true);
+    expect(screen.getByRole("button", { name: "Test tool calling" }).hasAttribute("disabled")).toBe(false);
   });
 });

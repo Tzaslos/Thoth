@@ -52,6 +52,10 @@ fn discovered_model_metadata_preserves_supported_fields_and_redacts_paths() {
     assert_eq!(model.id, "test-model");
     assert_eq!(model.supported_backends, ["Vulkan"]);
     assert_eq!(model.context_length, Some(4096));
+    assert_eq!(model.explicit_deployment.as_deref(), Some("chat"));
+    assert_eq!(model.inferred_deployment, None);
+    assert_eq!(model.effective_deployment.as_deref(), Some("chat"));
+    assert!(model.capabilities.is_empty());
     let public = serde_json::to_string(&model).unwrap();
     assert!(!public.contains("C:\\\\private"));
     assert!(!public.contains("/private/model"));
@@ -64,32 +68,108 @@ fn discovered_model_metadata_preserves_supported_fields_and_redacts_paths() {
 }
 
 #[test]
+fn discovered_model_reports_inferred_and_explicit_deployment_separately() {
+    let inferred = model_from_value(
+        &serde_json::json!({"id":"qwen","downloaded":true,"recipe":"flm","labels":["coding","tool-calling"]}),
+        "fallback".into(),
+    );
+    assert_eq!(inferred.explicit_deployment, None);
+    assert_eq!(inferred.inferred_deployment.as_deref(), Some("chat"));
+    assert_eq!(inferred.effective_deployment.as_deref(), Some("chat"));
+    assert_eq!(inferred.capabilities, ["coding", "tool-calling"]);
+
+    let explicit = model_from_value(
+        &serde_json::json!({"id":"conflict","downloaded":true,"recipe":"flm","labels":["transcription","tool-calling"]}),
+        "fallback".into(),
+    );
+    assert_eq!(
+        explicit.explicit_deployment.as_deref(),
+        Some("transcription")
+    );
+    assert_eq!(explicit.inferred_deployment, None);
+    assert_eq!(
+        explicit.effective_deployment.as_deref(),
+        Some("transcription")
+    );
+    assert_eq!(explicit.capabilities, ["tool-calling"]);
+}
+
+#[test]
 fn model_deployment_capability_filters_are_label_based() {
-    let cases: &[(&[&str], bool, bool, bool, bool)] = &[
-        (&["chat", "tool-calling"], true, true, false, false),
-        (&["tool-calling"], false, false, false, false),
-        (&["chat-transcription"], false, false, false, false),
-        (&["transcription"], false, false, true, false),
-        (&["realtime-transcription"], false, false, false, false),
-        (&["tts"], false, false, false, true),
+    let cases: &[(&[&str], Option<&str>, bool, bool, bool, bool)] = &[
+        (&["tool-calling"], Some("flm"), true, true, false, false),
+        (
+            &["tool-calling"],
+            Some("llamacpp"),
+            true,
+            true,
+            false,
+            false,
+        ),
+        (&[], Some("ryzenai-llm"), true, false, false, false),
+        (&[], Some("vllm"), true, false, false, false),
+        (&[], Some("cloud"), true, false, false, false),
+        (
+            &["chat", "tool-calling"],
+            Some("flm"),
+            true,
+            true,
+            false,
+            false,
+        ),
+        (&[], Some("whispercpp"), false, false, true, false),
+        (&[], Some("kokoro"), false, false, false, true),
+        (
+            &["transcription", "tool-calling"],
+            Some("flm"),
+            false,
+            false,
+            true,
+            false,
+        ),
+        (&[], Some("unknown-recipe"), false, false, false, false),
+        (
+            &["chat-transcription"],
+            Some("flm"),
+            true,
+            false,
+            false,
+            false,
+        ),
+        (
+            &["realtime-transcription"],
+            Some("flm"),
+            true,
+            false,
+            false,
+            false,
+        ),
     ];
-    for (labels, chat, tool_calling, transcription, tts) in cases {
+    for (labels, recipe, chat, tool_calling, transcription, tts) in cases {
         let labels = labels
             .iter()
             .map(|label| (*label).to_owned())
             .collect::<Vec<_>>();
-        assert_eq!(model_supports_task(&labels, "chat"), *chat, "{labels:?}");
         assert_eq!(
-            model_supports_task(&labels, "tool_calling"),
+            model_supports_task(&labels, *recipe, "chat"),
+            *chat,
+            "{labels:?} / {recipe:?}"
+        );
+        assert_eq!(
+            model_supports_task(&labels, *recipe, "tool_calling"),
             *tool_calling,
-            "{labels:?}"
+            "{labels:?} / {recipe:?}"
         );
         assert_eq!(
-            model_supports_task(&labels, "transcription"),
+            model_supports_task(&labels, *recipe, "transcription"),
             *transcription,
-            "{labels:?}"
+            "{labels:?} / {recipe:?}"
         );
-        assert_eq!(model_supports_task(&labels, "tts"), *tts, "{labels:?}");
+        assert_eq!(
+            model_supports_task(&labels, *recipe, "tts"),
+            *tts,
+            "{labels:?} / {recipe:?}"
+        );
     }
 }
 

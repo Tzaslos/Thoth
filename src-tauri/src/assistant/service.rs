@@ -106,6 +106,10 @@ pub struct AssistantModel {
     pub downloaded: bool,
     pub labels: Vec<String>,
     pub recipe: Option<String>,
+    pub explicit_deployment: Option<String>,
+    pub inferred_deployment: Option<String>,
+    pub effective_deployment: Option<String>,
+    pub capabilities: Vec<String>,
     pub supported_backends: Vec<String>,
     pub max_context_window: Option<u64>,
     pub context_length: Option<u64>,
@@ -407,24 +411,13 @@ impl AssistantService {
         &self,
         model: &str,
     ) -> Result<AssistantModelCapability, AppError> {
-        if model.trim().is_empty() || model.len() > 200 {
-            return Err(invalid("select a valid model"));
-        }
+        validate_model_id(model)?;
+        self.validate_model_for_task(model, "tool_calling").await?;
         let endpoint = self.setting("assistant_lemonade_endpoint").await?;
-        let exists = self
-            .models()
-            .await?
-            .iter()
-            .any(|m| m.id == model && m.downloaded);
-        let result = if exists {
-            self.lemonade
-                .probe_tool_calling(&endpoint, model, self.secret("lemonade_api_key").as_deref())
-                .await
-        } else {
-            Err(AppError::InvalidSetting(
-                "model is not downloaded on the configured Lemonade server".into(),
-            ))
-        };
+        let result = self
+            .lemonade
+            .probe_tool_calling(&endpoint, model, self.secret("lemonade_api_key").as_deref())
+            .await;
         let (supported, failure) = match result {
             Ok(true) => (true, None),
             Ok(false) => (
@@ -542,7 +535,7 @@ impl AssistantService {
                     "model is not downloaded on the configured Lemonade server".into(),
                 )
             })?;
-        if !model_supports_task(&model.labels, task_type) {
+        if !model_supports_task(&model.labels, model.recipe.as_deref(), task_type) {
             return Err(invalid(
                 "selected model does not advertise this deployment capability",
             ));
@@ -760,9 +753,19 @@ impl AssistantService {
         let endpoint = self.setting("assistant_lemonade_endpoint").await?;
         let model = self.setting("assistant_model_id").await?;
         let models = self.models().await?;
-        if !models.iter().any(|m| m.id == model && m.downloaded) {
-            return Err(AppError::Collection(
-                "selected model is not downloaded on Lemonade".into(),
+        let selected_model = models
+            .iter()
+            .find(|item| item.id == model && item.downloaded)
+            .ok_or_else(|| {
+                AppError::Collection("selected model is not downloaded on Lemonade".into())
+            })?;
+        if !model_supports_task(
+            &selected_model.labels,
+            selected_model.recipe.as_deref(),
+            "chat",
+        ) {
+            return Err(invalid(
+                "selected model does not have an effective chat deployment",
             ));
         }
         let temperature = self
@@ -1241,7 +1244,7 @@ fn invalid(message: &str) -> AppError {
 }
 
 pub(super) fn model_from_value(value: &Value, fallback_id: String) -> AssistantModel {
-    let strings = |key: &str| {
+    let strings = |key: &str| -> Vec<String> {
         value
             .get(key)
             .and_then(Value::as_array)
@@ -1254,6 +1257,20 @@ pub(super) fn model_from_value(value: &Value, fallback_id: String) -> AssistantM
             })
             .unwrap_or_default()
     };
+    let labels = strings("labels");
+    let recipe = value
+        .get("recipe")
+        .and_then(Value::as_str)
+        .map(str::to_owned);
+    let (explicit_deployment, inferred_deployment) = deployment_modes(&labels, recipe.as_deref());
+    let effective_deployment = explicit_deployment
+        .clone()
+        .or_else(|| inferred_deployment.clone());
+    let capabilities = labels
+        .iter()
+        .filter(|label| !is_deployment_label(label))
+        .cloned()
+        .collect();
     AssistantModel {
         id: value
             .get("id")
@@ -1264,11 +1281,12 @@ pub(super) fn model_from_value(value: &Value, fallback_id: String) -> AssistantM
             .get("downloaded")
             .and_then(Value::as_bool)
             .unwrap_or(false),
-        labels: strings("labels"),
-        recipe: value
-            .get("recipe")
-            .and_then(Value::as_str)
-            .map(str::to_owned),
+        labels,
+        recipe,
+        explicit_deployment,
+        inferred_deployment,
+        effective_deployment,
+        capabilities,
         supported_backends: strings("supported_backends"),
         max_context_window: value.get("max_context_window").and_then(Value::as_u64),
         context_length: value.get("context_length").and_then(Value::as_u64),
@@ -1353,17 +1371,50 @@ fn validate_task_type(task_type: &str) -> Result<(), AppError> {
     }
 }
 
-pub(super) fn model_supports_task(labels: &[String], task_type: &str) -> bool {
+fn is_deployment_label(label: &str) -> bool {
+    ["chat", "transcription", "tts"]
+        .iter()
+        .any(|mode| label.eq_ignore_ascii_case(mode))
+}
+
+fn deployment_modes(labels: &[String], recipe: Option<&str>) -> (Option<String>, Option<String>) {
+    let explicit = ["chat", "transcription", "tts"]
+        .iter()
+        .find(|mode| labels.iter().any(|label| label.eq_ignore_ascii_case(mode)))
+        .map(|mode| (*mode).to_owned());
+    let inferred = if explicit.is_none() {
+        recipe.and_then(|recipe| {
+            let mode = match recipe.to_ascii_lowercase().as_str() {
+                "llamacpp" | "flm" | "ryzenai-llm" | "vllm" | "cloud" => "chat",
+                "whispercpp" => "transcription",
+                "kokoro" => "tts",
+                _ => return None,
+            };
+            Some(mode.to_owned())
+        })
+    } else {
+        None
+    };
+    (explicit, inferred)
+}
+
+pub(super) fn model_supports_task(
+    labels: &[String],
+    recipe: Option<&str>,
+    task_type: &str,
+) -> bool {
     let has = |label: &str| {
         labels
             .iter()
             .any(|candidate| candidate.eq_ignore_ascii_case(label))
     };
+    let (explicit, inferred) = deployment_modes(labels, recipe);
+    let deployment = explicit.or(inferred);
     match task_type {
-        "chat" => has("chat"),
-        "tool_calling" => has("chat") && has("tool-calling"),
-        "transcription" => has("transcription"),
-        "tts" => has("tts"),
+        "chat" => deployment.as_deref() == Some("chat"),
+        "tool_calling" => deployment.as_deref() == Some("chat") && has("tool-calling"),
+        "transcription" => deployment.as_deref() == Some("transcription"),
+        "tts" => deployment.as_deref() == Some("tts"),
         _ => false,
     }
 }

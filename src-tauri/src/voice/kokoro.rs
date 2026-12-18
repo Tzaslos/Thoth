@@ -60,21 +60,20 @@ impl TtsProvider for KokoroProvider {
             "{}/v1/audio/speech",
             self.settings.lemonade_endpoint.trim_end_matches('/')
         );
-        let request=self.client.post(url).json(&json!({"model":"kokoro-v1","input":text,"voice":self.settings.kokoro_voice,"speed":self.settings.speed,"response_format":"wav"}));
+        let request=self.client.post(url).json(&json!({"model":self.settings.kokoro_model_id,"input":text,"voice":self.settings.kokoro_voice,"speed":self.settings.speed,"response_format":"wav"}));
         let response = tokio::select! {_ = cancellation.cancelled()=>return Err(AppError::Collection("voice synthesis was cancelled".into())),result=request.send()=>result.map_err(|_|AppError::Collection("could not connect to local Kokoro".into()))?};
         if !response.status().is_success() {
             return Err(AppError::Collection(format!(
-                "Kokoro returned HTTP {}",
+                "Local text-to-speech returned HTTP {}",
                 response.status()
             )));
         }
-        let bytes = response
-            .bytes()
-            .await
-            .map_err(|_| AppError::Collection("Kokoro audio response failed".into()))?;
+        let bytes = response.bytes().await.map_err(|_| {
+            AppError::Collection("local text-to-speech audio response failed".into())
+        })?;
         if bytes.is_empty() || bytes.len() > 20 * 1024 * 1024 {
             return Err(AppError::Collection(
-                "Kokoro returned empty or oversized audio".into(),
+                "local text-to-speech returned empty or oversized audio".into(),
             ));
         }
         Ok(SynthesizedAudio {

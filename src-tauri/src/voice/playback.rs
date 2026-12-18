@@ -128,6 +128,7 @@ impl VoiceService {
             elevenlabs_voice_id: get("assistant_elevenlabs_voice_id").await?,
             elevenlabs_model_id: get("assistant_elevenlabs_model_id").await?,
             kokoro_enabled: get("assistant_kokoro_enabled").await? == "true",
+            kokoro_model_id: get("assistant_kokoro_model_id").await?,
             kokoro_voice: get("assistant_kokoro_voice").await?,
             auto_fallback: get("assistant_auto_fallback").await? == "true",
             speed: get("assistant_speaking_speed")

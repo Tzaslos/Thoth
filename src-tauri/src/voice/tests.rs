@@ -9,6 +9,7 @@ fn cloud_voice_requires_explicit_consent_and_credentials() {
         elevenlabs_voice_id: "voice".into(),
         elevenlabs_model_id: "eleven_multilingual_v2".into(),
         kokoro_enabled: true,
+        kokoro_model_id: "test-tts".into(),
         kokoro_voice: "af_heart".into(),
         auto_fallback: true,
         speed: 1.0,

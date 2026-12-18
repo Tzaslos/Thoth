@@ -10,6 +10,7 @@ pub struct VoiceSettings {
     pub elevenlabs_voice_id: String,
     pub elevenlabs_model_id: String,
     pub kokoro_enabled: bool,
+    pub kokoro_model_id: String,
     pub kokoro_voice: String,
     pub auto_fallback: bool,
     pub speed: f32,

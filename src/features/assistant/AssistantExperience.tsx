@@ -6,9 +6,11 @@ import { blobToMonoPcm16Wav } from "./audio";
 
 type Message = { messageId: string; role: string; content: string; toolName?: string | null; toolDataJson?: string | null; createdAt: string };
 type Conversation = { conversationId: string; title: string; messageCount: number };
-type Model = { id: string; downloaded: boolean; labels: string[] };
+type Model = { id: string; downloaded: boolean; labels: string[]; recipe?: string | null; supportedBackends: string[]; maxContextWindow?: number | null; contextLength?: number | null; components: unknown[]; checkpointStatus?: unknown; recipeOptions: Record<string, unknown> };
 type ToolCallingCapability = { modelId: string; toolCallingSupported: boolean; testedAt?: string | null; failureReason?: string | null };
 type AssistantEvent = { requestId: string; conversationId: string; event: string; content?: string; toolName?: string; description?: string; status?: string; result?: unknown; observedAt?: number; qualityStatus?: string };
+
+const isChatModel = (model: Model) => model.downloaded && model.labels.some((label) => ["chat", "tool-calling", "chat-transcription"].includes(label.toLowerCase()));
 
 export function AssistantExperience({ full, visible, onExpand, onClose }: { full: boolean; visible:boolean; onExpand: () => void; onClose: () => void }) {
   const [conversations, setConversations] = useState<Conversation[]>([]);
@@ -42,8 +44,8 @@ export function AssistantExperience({ full, visible, onExpand, onClose }: { full
     let mounted = true;
     void Promise.all([invoke<Conversation[]>("assistant_list_conversations"), invoke<Model[]>("assistant_get_models"), invoke<{key:string;value:string}[]>("assistant_get_settings")]).then(([rows, available, settings]) => {
       if (!mounted) return;
-      setConversations(rows); setModels(available.filter((entry) => entry.downloaded));
-      const selected = settings.find((entry) => entry.key === "assistant_model_id")?.value ?? available.find((entry) => entry.downloaded)?.id ?? "";
+      setConversations(rows); setModels(available.filter(isChatModel));
+      const selected = settings.find((entry) => entry.key === "assistant_model_id")?.value ?? available.find(isChatModel)?.id ?? "";
       const maxDuration=Number(settings.find((entry)=>entry.key==="assistant_recording_limit_seconds")?.value??"120");if(Number.isFinite(maxDuration))setRecordingLimit(Math.min(300,Math.max(5,maxDuration)));
       setModel(selected);
       if (rows[0]) setConversationId(rows[0].conversationId);

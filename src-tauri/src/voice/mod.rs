@@ -1,8 +1,8 @@
 mod elevenlabs;
-mod kokoro;
+pub(crate) mod kokoro;
 mod playback;
-mod provider;
-mod voice_settings;
+pub(crate) mod provider;
+pub(crate) mod voice_settings;
 
 pub use playback::{AudioResponse, VoiceService};
 

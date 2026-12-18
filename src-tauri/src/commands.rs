@@ -9,7 +9,8 @@ use crate::{
     },
     app::AppState,
     assistant::{
-        AssistantMessage, AssistantModel, AssistantModelCapability, AssistantSetting, Conversation,
+        AssistantMessage, AssistantModel, AssistantModelCapability, AssistantModelDetails,
+        AssistantSetting, AssistantTaskCapability, AssistantTtsTestResponse, Conversation,
     },
     conversion::{ConversionService, CurrencyOption, HistoricalValuation, ItemValuation},
     dashboard::{
@@ -561,6 +562,81 @@ pub async fn assistant_get_models(
     state: State<'_, AppState>,
 ) -> Result<Vec<AssistantModel>, CommandError> {
     state.assistant.models().await.map_err(command_error)
+}
+
+#[tauri::command(rename_all = "camelCase")]
+pub async fn assistant_get_model_details(
+    model_id: String,
+    state: State<'_, AppState>,
+) -> Result<AssistantModelDetails, CommandError> {
+    state
+        .assistant
+        .model_details(&model_id)
+        .await
+        .map_err(command_error)
+}
+
+#[tauri::command(rename_all = "camelCase")]
+pub async fn assistant_refresh_models(
+    state: State<'_, AppState>,
+) -> Result<Vec<AssistantModel>, CommandError> {
+    state
+        .assistant
+        .refresh_models()
+        .await
+        .map_err(command_error)
+}
+
+#[tauri::command(rename_all = "camelCase")]
+pub async fn assistant_get_model_task_capability(
+    model_id: String,
+    task_type: String,
+    state: State<'_, AppState>,
+) -> Result<AssistantTaskCapability, CommandError> {
+    state
+        .assistant
+        .task_capability(&model_id, &task_type)
+        .await
+        .map_err(command_error)
+}
+
+#[tauri::command(rename_all = "camelCase")]
+pub async fn assistant_test_transcription(
+    model_id: String,
+    wav_base64: String,
+    state: State<'_, AppState>,
+) -> Result<AssistantTaskCapability, CommandError> {
+    if wav_base64.len() > 1_000_000 {
+        return Err(command_error(AppError::InvalidSetting(
+            "transcription test recording must be 15 seconds or shorter".into(),
+        )));
+    }
+    let wav = base64::Engine::decode(
+        &base64::engine::general_purpose::STANDARD,
+        wav_base64.as_bytes(),
+    )
+    .map_err(|_| {
+        command_error(AppError::InvalidSetting(
+            "recording audio encoding is invalid".into(),
+        ))
+    })?;
+    state
+        .assistant
+        .test_transcription(&model_id, wav)
+        .await
+        .map_err(command_error)
+}
+
+#[tauri::command(rename_all = "camelCase")]
+pub async fn assistant_test_tts(
+    model_id: String,
+    state: State<'_, AppState>,
+) -> Result<AssistantTtsTestResponse, CommandError> {
+    state
+        .assistant
+        .test_tts(&model_id)
+        .await
+        .map_err(command_error)
 }
 
 #[tauri::command]

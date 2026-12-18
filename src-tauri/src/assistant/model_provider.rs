@@ -41,6 +41,25 @@ impl LemonadeClient {
         self.get_json(endpoint, "/v1/models", api_key).await
     }
 
+    pub async fn model(
+        &self,
+        endpoint: &str,
+        model: &str,
+        api_key: Option<&str>,
+    ) -> Result<Value, AppError> {
+        self.get_model_json(endpoint, model, "", api_key).await
+    }
+
+    pub async fn model_options(
+        &self,
+        endpoint: &str,
+        model: &str,
+        api_key: Option<&str>,
+    ) -> Result<Value, AppError> {
+        self.get_model_json(endpoint, model, "/options", api_key)
+            .await
+    }
+
     pub async fn health(&self, endpoint: &str, api_key: Option<&str>) -> Result<Value, AppError> {
         self.get_json(endpoint, "/api/v1/health", api_key).await
     }
@@ -296,6 +315,33 @@ impl LemonadeClient {
         let response = request.send().await.map_err(connection_error)?;
         response_json(response).await
     }
+
+    async fn get_model_json(
+        &self,
+        endpoint: &str,
+        model: &str,
+        suffix: &str,
+        api_key: Option<&str>,
+    ) -> Result<Value, AppError> {
+        let mut url = api_url(endpoint, "/v1/models")?;
+        {
+            let mut segments = url
+                .path_segments_mut()
+                .map_err(|_| AppError::InvalidSetting("invalid Lemonade endpoint URL".into()))?;
+            segments.pop_if_empty().push(model);
+            if !suffix.is_empty() {
+                for part in suffix.trim_matches('/').split('/') {
+                    segments.push(part);
+                }
+            }
+        }
+        let mut request = self.http.get(url);
+        if let Some(key) = api_key.filter(|key| !key.is_empty()) {
+            request = request.bearer_auth(key);
+        }
+        let response = request.send().await.map_err(connection_error)?;
+        response_json(response).await
+    }
 }
 
 fn format_provider_error(error: &Value) -> String {
@@ -381,7 +427,7 @@ fn cancelled_error() -> AppError {
 
 #[cfg(test)]
 mod tests {
-    use super::format_provider_error;
+    use super::{format_provider_error, LemonadeClient};
     use serde_json::json;
 
     #[test]
@@ -406,5 +452,47 @@ mod tests {
             long.chars().count(),
             "local AI streaming error: ".len() + 400
         );
+    }
+
+    #[tokio::test]
+    async fn model_and_effective_backend_options_are_retrieved_without_path_queries() {
+        use std::{
+            io::{Read, Write},
+            net::TcpListener,
+            thread,
+        };
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        let server = thread::spawn(move || {
+            for (expected_path, body) in [
+                (
+                    "/v1/models/local-model",
+                    r#"{"id":"local-model","downloaded":true,"labels":["chat"],"recipe":"llamacpp"}"#,
+                ),
+                (
+                    "/v1/models/local-model/options",
+                    r#"{"effective":{"llamacpp_backend":"Vulkan","llamacpp_device":"GPU 0"}}"#,
+                ),
+            ] {
+                let (mut socket, _) = listener.accept().unwrap();
+                let mut request = [0; 2048];
+                let count = socket.read(&mut request).unwrap();
+                let request = String::from_utf8_lossy(&request[..count]);
+                assert!(request.starts_with(&format!("GET {expected_path} HTTP/1.1")));
+                assert!(!request.contains("include_paths"));
+                write!(socket, "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}", body.len(), body).unwrap();
+            }
+        });
+        let client = LemonadeClient::new().unwrap();
+        let endpoint = format!("http://{address}");
+        let details = client.model(&endpoint, "local-model", None).await.unwrap();
+        let options = client
+            .model_options(&endpoint, "local-model", None)
+            .await
+            .unwrap();
+        server.join().unwrap();
+        assert_eq!(details["labels"][0], "chat");
+        assert_eq!(options["effective"]["llamacpp_backend"], "Vulkan");
+        assert_eq!(options["effective"]["llamacpp_device"], "GPU 0");
     }
 }

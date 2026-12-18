@@ -106,7 +106,41 @@ pub struct AssistantModel {
     pub downloaded: bool,
     pub labels: Vec<String>,
     pub recipe: Option<String>,
+    pub supported_backends: Vec<String>,
     pub max_context_window: Option<u64>,
+    pub context_length: Option<u64>,
+    pub components: Vec<Value>,
+    pub checkpoint_status: Option<Value>,
+    pub recipe_options: Value,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AssistantModelDetails {
+    pub model: AssistantModel,
+    pub effective_options: Option<Value>,
+    pub detail_supported: bool,
+    pub options_supported: bool,
+    pub runtime_options_error: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AssistantTaskCapability {
+    pub model_id: String,
+    pub task_type: String,
+    pub test_status: Option<String>,
+    pub tested_at: Option<String>,
+    pub failure_classification: Option<String>,
+    pub failure_message: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AssistantTtsTestResponse {
+    pub capability: AssistantTaskCapability,
+    pub audio_base64: Option<String>,
+    pub mime_type: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -165,6 +199,7 @@ impl AssistantService {
             "assistant_history_enabled",
             "assistant_retention_days",
             "assistant_whisper_model_id",
+            "assistant_kokoro_model_id",
             "assistant_input_language",
             "assistant_recording_limit_seconds",
             "assistant_tts_provider",
@@ -186,6 +221,7 @@ impl AssistantService {
             "assistant_lemonade_endpoint" => validate_endpoint(value)?,
             "assistant_model_id"
             | "assistant_whisper_model_id"
+            | "assistant_kokoro_model_id"
             | "assistant_elevenlabs_voice_id"
             | "assistant_elevenlabs_model_id"
             | "assistant_kokoro_voice" => {
@@ -300,27 +336,57 @@ impl AssistantService {
             .iter()
             .filter_map(|row| {
                 let id = row.get("id")?.as_str()?.to_owned();
-                Some(AssistantModel {
-                    id,
-                    downloaded: row
-                        .get("downloaded")
-                        .and_then(Value::as_bool)
-                        .unwrap_or(false),
-                    labels: row
-                        .get("labels")
-                        .and_then(Value::as_array)
-                        .map(|xs| {
-                            xs.iter()
-                                .filter_map(Value::as_str)
-                                .map(str::to_owned)
-                                .collect()
-                        })
-                        .unwrap_or_default(),
-                    recipe: row.get("recipe").and_then(Value::as_str).map(str::to_owned),
-                    max_context_window: row.get("max_context_window").and_then(Value::as_u64),
-                })
+                Some(model_from_value(row, id))
             })
             .collect())
+    }
+
+    pub async fn model_details(&self, model_id: &str) -> Result<AssistantModelDetails, AppError> {
+        validate_model_id(model_id)?;
+        let endpoint = self.setting("assistant_lemonade_endpoint").await?;
+        let key = self.secret("lemonade_api_key");
+        let listed = self
+            .models()
+            .await?
+            .into_iter()
+            .find(|model| model.id == model_id)
+            .ok_or_else(|| AppError::InvalidSetting("model is not listed by Lemonade".into()))?;
+        let detail = self
+            .lemonade
+            .model(&endpoint, model_id, key.as_deref())
+            .await;
+        let (model, detail_supported) = match detail {
+            Ok(value) => (model_from_value(&value, model_id.to_owned()), true),
+            Err(_) => (listed, false),
+        };
+        match self
+            .lemonade
+            .model_options(&endpoint, model_id, key.as_deref())
+            .await
+        {
+            Ok(options) => Ok(AssistantModelDetails {
+                model,
+                effective_options: Some(sanitize_model_metadata(&options)),
+                detail_supported,
+                options_supported: true,
+                runtime_options_error: None,
+            }),
+            Err(error) => Ok(AssistantModelDetails {
+                model,
+                effective_options: None,
+                detail_supported,
+                options_supported: false,
+                runtime_options_error: Some(if error.to_string().contains("HTTP 404") {
+                    "Lemonade does not expose effective per-model options for this model.".into()
+                } else {
+                    bounded_message(&error.to_string(), 240)
+                }),
+            }),
+        }
+    }
+
+    pub async fn refresh_models(&self) -> Result<Vec<AssistantModel>, AppError> {
+        self.models().await
     }
 
     pub async fn health(&self) -> Result<Value, AppError> {
@@ -369,11 +435,177 @@ impl AssistantService {
         };
         sqlx::query("INSERT INTO assistant_model_capabilities(model_id,tool_calling_supported,failure_reason,tested_at) VALUES(?,?,?,strftime('%Y-%m-%dT%H:%M:%fZ','now')) ON CONFLICT(model_id) DO UPDATE SET tool_calling_supported=excluded.tool_calling_supported,failure_reason=excluded.failure_reason,tested_at=excluded.tested_at")
             .bind(model).bind(supported).bind(&failure).execute(&self.database.pool).await?;
+        self.record_task_capability(model, "tool_calling", supported, failure.as_deref())
+            .await?;
         Ok(AssistantModelCapability {
             model_id: model.into(),
             tool_calling_supported: supported,
             tested_at: Some(now_rfc3339()),
             failure_reason: failure,
+        })
+    }
+
+    pub async fn task_capability(
+        &self,
+        model_id: &str,
+        task_type: &str,
+    ) -> Result<AssistantTaskCapability, AppError> {
+        validate_model_id(model_id)?;
+        validate_task_type(task_type)?;
+        let row = sqlx::query("SELECT test_status,tested_at,failure_classification,failure_message FROM assistant_model_task_capabilities WHERE model_id=? AND task_type=?")
+            .bind(model_id).bind(task_type).fetch_optional(&self.database.pool).await?;
+        let failure_message = row.as_ref().and_then(|r| {
+            r.try_get::<Option<String>, _>("failure_message")
+                .ok()
+                .flatten()
+        });
+        Ok(AssistantTaskCapability {
+            model_id: model_id.to_owned(),
+            task_type: task_type.to_owned(),
+            test_status: row.as_ref().and_then(|r| r.try_get("test_status").ok()),
+            tested_at: row.as_ref().and_then(|r| r.try_get("tested_at").ok()),
+            failure_classification: row
+                .as_ref()
+                .and_then(|r| r.try_get("failure_classification").ok().flatten()),
+            failure_message: failure_message.map(|message| bounded_message(&message, 1000)),
+        })
+    }
+
+    async fn record_task_capability(
+        &self,
+        model_id: &str,
+        task_type: &str,
+        passed: bool,
+        failure: Option<&str>,
+    ) -> Result<(), AppError> {
+        let message = failure.map(|value| bounded_message(value, 1000));
+        let classification = failure.map(classify_model_failure);
+        sqlx::query("INSERT INTO assistant_model_task_capabilities(model_id,task_type,test_status,tested_at,failure_classification,failure_message) VALUES(?,?,?,strftime('%Y-%m-%dT%H:%M:%fZ','now'),?,?) ON CONFLICT(model_id,task_type) DO UPDATE SET test_status=excluded.test_status,tested_at=excluded.tested_at,failure_classification=excluded.failure_classification,failure_message=excluded.failure_message")
+            .bind(model_id).bind(task_type).bind(if passed {"passed"} else {"failed"}).bind(classification).bind(message).execute(&self.database.pool).await?;
+        Ok(())
+    }
+
+    pub async fn test_transcription(
+        &self,
+        model_id: &str,
+        wav: Vec<u8>,
+    ) -> Result<AssistantTaskCapability, AppError> {
+        validate_model_id(model_id)?;
+        self.validate_model_for_task(model_id, "transcription")
+            .await?;
+        let result = async {
+            validate_wav(&wav)?;
+            if wav.len() > 15 * 32_000 + 44 {
+                return Err(invalid(
+                    "transcription test recording must be 15 seconds or shorter",
+                ));
+            }
+            let endpoint = self.setting("assistant_lemonade_endpoint").await?;
+            let language = self.setting("assistant_input_language").await?;
+            let _transcript = self
+                .lemonade
+                .transcribe_wav(
+                    &endpoint,
+                    model_id,
+                    &language,
+                    wav,
+                    self.secret("lemonade_api_key").as_deref(),
+                    &CancellationToken::new(),
+                )
+                .await?;
+            Ok::<(), AppError>(())
+        }
+        .await;
+        let failure = result.as_ref().err().map(ToString::to_string);
+        self.record_task_capability(
+            model_id,
+            "transcription",
+            result.is_ok(),
+            failure.as_deref(),
+        )
+        .await?;
+        self.task_capability(model_id, "transcription").await
+    }
+
+    pub async fn validate_model_for_task(
+        &self,
+        model_id: &str,
+        task_type: &str,
+    ) -> Result<(), AppError> {
+        let model = self
+            .models()
+            .await?
+            .into_iter()
+            .find(|model| model.id == model_id && model.downloaded)
+            .ok_or_else(|| {
+                AppError::InvalidSetting(
+                    "model is not downloaded on the configured Lemonade server".into(),
+                )
+            })?;
+        if !model_supports_task(&model.labels, task_type) {
+            return Err(invalid(
+                "selected model does not advertise this deployment capability",
+            ));
+        }
+        Ok(())
+    }
+
+    pub async fn test_tts(&self, model_id: &str) -> Result<AssistantTtsTestResponse, AppError> {
+        validate_model_id(model_id)?;
+        self.validate_model_for_task(model_id, "tts").await?;
+        let result = async {
+            let endpoint = self.setting("assistant_lemonade_endpoint").await?;
+            let settings = crate::voice::voice_settings::VoiceSettings {
+                provider: "kokoro".into(),
+                lemonade_endpoint: endpoint,
+                elevenlabs_enabled: false,
+                elevenlabs_consent: false,
+                elevenlabs_voice_id: String::new(),
+                elevenlabs_model_id: String::new(),
+                kokoro_enabled: true,
+                kokoro_model_id: model_id.to_owned(),
+                kokoro_voice: self.setting("assistant_kokoro_voice").await?,
+                auto_fallback: false,
+                speed: self
+                    .setting("assistant_speaking_speed")
+                    .await?
+                    .parse()
+                    .unwrap_or(1.0),
+                volume: 1.0,
+                elevenlabs_key: None,
+            };
+            use crate::voice::provider::TtsProvider;
+            let audio = crate::voice::kokoro::KokoroProvider::new(settings)?
+                .synthesize("THOTH local speech test.", &CancellationToken::new())
+                .await?;
+            if !audio.bytes.starts_with(b"RIFF")
+                || audio.bytes.get(8..12) != Some(b"WAVE")
+                || audio.bytes.len() < 44
+            {
+                return Err(AppError::Collection(
+                    "selected TTS model returned invalid WAV audio".into(),
+                ));
+            }
+            Ok::<_, AppError>(audio)
+        }
+        .await;
+        let failure = result.as_ref().err().map(ToString::to_string);
+        self.record_task_capability(model_id, "tts", result.is_ok(), failure.as_deref())
+            .await?;
+        let (audio_base64, mime_type) = match result {
+            Ok(audio) => (
+                Some(base64::Engine::encode(
+                    &base64::engine::general_purpose::STANDARD,
+                    audio.bytes,
+                )),
+                Some(audio.mime.to_owned()),
+            ),
+            Err(_) => (None, None),
+        };
+        Ok(AssistantTtsTestResponse {
+            capability: self.task_capability(model_id, "tts").await?,
+            audio_base64,
+            mime_type,
         })
     }
 
@@ -388,7 +620,11 @@ impl AssistantService {
                 .try_get::<bool, _>("tool_calling_supported")
                 .unwrap_or(false),
             tested_at: r.try_get("tested_at").ok(),
-            failure_reason: r.try_get("failure_reason").ok().flatten(),
+            failure_reason: r
+                .try_get::<Option<String>, _>("failure_reason")
+                .ok()
+                .flatten()
+                .map(|message| bounded_message(&message, 1000)),
         }))
     }
 
@@ -1003,6 +1239,162 @@ pub(super) fn retained_audio_path(directory: &std::path::Path, file_name: &str) 
 fn invalid(message: &str) -> AppError {
     AppError::InvalidSetting(message.to_owned())
 }
+
+pub(super) fn model_from_value(value: &Value, fallback_id: String) -> AssistantModel {
+    let strings = |key: &str| {
+        value
+            .get(key)
+            .and_then(Value::as_array)
+            .map(|values| {
+                values
+                    .iter()
+                    .filter_map(Value::as_str)
+                    .map(str::to_owned)
+                    .collect()
+            })
+            .unwrap_or_default()
+    };
+    AssistantModel {
+        id: value
+            .get("id")
+            .and_then(Value::as_str)
+            .unwrap_or(&fallback_id)
+            .to_owned(),
+        downloaded: value
+            .get("downloaded")
+            .and_then(Value::as_bool)
+            .unwrap_or(false),
+        labels: strings("labels"),
+        recipe: value
+            .get("recipe")
+            .and_then(Value::as_str)
+            .map(str::to_owned),
+        supported_backends: strings("supported_backends"),
+        max_context_window: value.get("max_context_window").and_then(Value::as_u64),
+        context_length: value.get("context_length").and_then(Value::as_u64),
+        components: value
+            .get("components")
+            .and_then(Value::as_array)
+            .map(|xs| xs.iter().map(sanitize_model_metadata).collect())
+            .unwrap_or_default(),
+        checkpoint_status: value.get("checkpoint_status").map(sanitize_model_metadata),
+        recipe_options: value
+            .get("recipe_options")
+            .map(sanitize_model_metadata)
+            .unwrap_or_else(|| json!({})),
+    }
+}
+
+pub(super) fn sanitize_model_metadata(value: &Value) -> Value {
+    match value {
+        Value::Object(object) => Value::Object(
+            object
+                .iter()
+                .filter(|(key, _)| {
+                    !key.to_ascii_lowercase().contains("path")
+                        && !key.to_ascii_lowercase().contains("checkpoint_file")
+                })
+                .map(|(key, value)| (key.clone(), sanitize_model_metadata(value)))
+                .collect(),
+        ),
+        Value::Array(values) => Value::Array(values.iter().map(sanitize_model_metadata).collect()),
+        Value::String(value) if looks_like_absolute_path(value) => {
+            Value::String("[local path redacted]".into())
+        }
+        _ => value.clone(),
+    }
+}
+
+fn looks_like_absolute_path(value: &str) -> bool {
+    let value = value
+        .trim()
+        .trim_matches(['"', '\'', '`', ',', ';', ')', ']']);
+    let bytes = value.as_bytes();
+    (bytes.len() >= 3 && bytes[1] == b':' && matches!(bytes[2], b'\\' | b'/'))
+        || (value.starts_with("\\\\") && value.len() > 4)
+        || (value.starts_with('/') && value.len() > 1)
+}
+
+fn bounded_message(value: &str, max_chars: usize) -> String {
+    value
+        .split_whitespace()
+        .map(|part| {
+            if looks_like_absolute_path(part) {
+                "[local path redacted]"
+            } else {
+                part
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
+        .chars()
+        .take(max_chars)
+        .collect()
+}
+
+fn validate_model_id(value: &str) -> Result<(), AppError> {
+    if value.trim().is_empty()
+        || value.len() > 200
+        || value
+            .chars()
+            .any(|character| matches!(character, '\n' | '\r' | '\0'))
+    {
+        Err(invalid("select a valid model identifier"))
+    } else {
+        Ok(())
+    }
+}
+
+fn validate_task_type(task_type: &str) -> Result<(), AppError> {
+    if matches!(task_type, "chat" | "tool_calling" | "transcription" | "tts") {
+        Ok(())
+    } else {
+        Err(invalid("unsupported model task type"))
+    }
+}
+
+pub(super) fn model_supports_task(labels: &[String], task_type: &str) -> bool {
+    let has = |label: &str| {
+        labels
+            .iter()
+            .any(|candidate| candidate.eq_ignore_ascii_case(label))
+    };
+    match task_type {
+        // Lemonade 11.6 advertises tool-calling/chat-transcription labels rather than chat.
+        "chat" => has("chat") || has("tool-calling") || has("chat-transcription"),
+        "tool_calling" => has("tool-calling"),
+        "transcription" => {
+            has("transcription") || has("realtime-transcription") || has("chat-transcription")
+        }
+        "tts" => has("tts"),
+        _ => false,
+    }
+}
+
+fn classify_model_failure(message: &str) -> String {
+    let lower = message.to_ascii_lowercase();
+    if lower.contains("device removed")
+        || lower.contains("device-removed")
+        || lower.contains("device_removed")
+        || lower.contains("device has been removed")
+    {
+        "device_removed".into()
+    } else if lower.contains("timeout") || lower.contains("timed out") {
+        "timeout".into()
+    } else if lower.contains("404")
+        || lower.contains("not supported")
+        || lower.contains("unsupported")
+    {
+        "unsupported".into()
+    } else if lower.contains("could not connect") || lower.contains("connection refused") {
+        "server_unavailable".into()
+    } else if lower.contains("invalid") || lower.contains("no visible response") {
+        "invalid_response".into()
+    } else {
+        "provider_error".into()
+    }
+}
+
 fn bool_text(value: bool) -> String {
     value.to_string()
 }

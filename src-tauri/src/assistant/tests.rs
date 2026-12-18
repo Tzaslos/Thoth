@@ -1,6 +1,8 @@
 use super::{
-    context, model_provider::validate_endpoint, service::validate_wav, tool_registry,
-    AssistantService,
+    context,
+    model_provider::validate_endpoint,
+    service::{model_from_value, model_supports_task, sanitize_model_metadata, validate_wav},
+    tool_registry, AssistantService,
 };
 
 #[test]
@@ -30,6 +32,42 @@ fn assistant_registry_contains_only_approved_read_tools() {
         .pointer("/function/parameters/additionalProperties")
         .and_then(serde_json::Value::as_bool)
         == Some(false)));
+}
+
+#[test]
+fn discovered_model_metadata_preserves_supported_fields_and_redacts_paths() {
+    let model = model_from_value(
+        &serde_json::json!({
+            "id":"test-model", "downloaded":true, "labels":["chat","transcription"],
+            "recipe":"llamacpp", "supported_backends":["Vulkan"], "max_context_window":8192,
+            "context_length":4096, "components":[{"name":"text","checkpoint_path":"C:\\\\private\\model.gguf"}],
+            "checkpoint_status":{"status":"downloaded","local_path":"C:\\\\private\\model.gguf"},
+            "recipe_options":{"backend":"Vulkan","device":"gpu","cache_path":"/private/model"}
+        }),
+        "fallback".into(),
+    );
+    assert_eq!(model.id, "test-model");
+    assert_eq!(model.supported_backends, ["Vulkan"]);
+    assert_eq!(model.context_length, Some(4096));
+    let public = serde_json::to_string(&model).unwrap();
+    assert!(!public.contains("C:\\\\private"));
+    assert!(!public.contains("/private/model"));
+    assert!(public.contains("Vulkan"));
+    let detail = sanitize_model_metadata(
+        &serde_json::json!({"path":"D:\\secret\\weights.bin","backend":"CPU"}),
+    );
+    assert_eq!(detail["backend"], "CPU");
+    assert!(detail.get("path").is_none());
+}
+
+#[test]
+fn model_deployment_capability_filters_are_label_based() {
+    let labels = vec!["tool-calling".to_owned(), "transcription".to_owned()];
+    assert!(model_supports_task(&labels, "chat"));
+    assert!(model_supports_task(&labels, "tool_calling"));
+    assert!(model_supports_task(&labels, "transcription"));
+    assert!(!model_supports_task(&labels, "tts"));
+    assert!(model_supports_task(&["chat".into()], "chat"));
 }
 
 #[test]

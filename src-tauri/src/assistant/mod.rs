@@ -6,7 +6,8 @@ mod tool_executor;
 mod tool_registry;
 
 pub use service::{
-    AssistantMessage, AssistantModel, AssistantModelCapability, AssistantService, AssistantSetting,
+    AssistantMessage, AssistantModel, AssistantModelCapability, AssistantModelDetails,
+    AssistantService, AssistantSetting, AssistantTaskCapability, AssistantTtsTestResponse,
     Conversation,
 };
 

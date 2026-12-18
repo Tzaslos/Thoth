@@ -94,3 +94,19 @@ A subsequent runtime log showed the collection cycle had completed before a late
 | `cargo +1.88.0 test --all-targets --offline -- --test-threads=1` | Passed: 68 library tests and 2 MCP transport integration tests; no failures |
 | `cargo +1.88.0 check --all-targets --offline` | Passed |
 | `cargo fmt --all -- --check` | Passed with installed stable formatter |
+
+### Model discovery and independent provider selection
+
+Follow-up work adds live Lemonade model discovery and model-specific diagnostics for chat, tool calling, transcription, and TTS. The settings page now has independent selections for the chat model, Whisper model, and Kokoro model. Discovery preserves supported model metadata while redacting filesystem paths. User-initiated checks save per-task status and bounded failure details; transcription and speech generation do not run automatically. The selected Kokoro model is sent to Lemonade for speech synthesis. Migration 8 preserves existing model choices and prior tool-calling compatibility results while adding the TTS selection.
+
+The installed Lemonade 11.6.0 service returned six downloaded models. The individual model detail endpoint is available. Its `/options` endpoint returns HTTP 404, so effective backend options remain “not reported” and the UI presents a concise unsupported-endpoint message. No device configuration is changed and no models are downloaded or loaded by THOTH. The desktop UI was launched and reviewed with the independent model selectors populated. No new Whisper or TTS inference test was run during this implementation; those checks remain explicit user actions.
+
+| Check | Result |
+|---|---|
+| `npm test` | Passed: 8 files, 16 tests. |
+| `npm run build` | Passed; Vite reports an 842.79 kB minified JavaScript chunk advisory (500 kB threshold). |
+| `cargo +1.88.0 test --all-targets --offline -- --test-threads=1` | Passed: 72 library tests and 2 MCP transport integration tests. |
+| `cargo +1.88.0 check --all-targets --offline` | Passed. |
+| `cargo fmt --all -- --check` | Passed with the installed stable formatter. Rust 1.88.0 does not have the rustfmt component installed. |
+| Windows Tauri development app | Compiled and launched successfully; the main window rendered. Its normal startup collection completed job 36 with 1,468 records. The app was stopped after review. |
+| `git diff --check` | Passed. |

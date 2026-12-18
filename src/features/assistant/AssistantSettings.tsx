@@ -1,38 +1,169 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
+import { blobToMonoPcm16Wav } from "./audio";
 
 type Setting = { key: string; value: string };
-type Model = { id: string; downloaded: boolean; labels: string[] };
+type Model = { id: string; downloaded: boolean; labels: string[]; recipe?: string | null; supportedBackends: string[]; maxContextWindow?: number | null; contextLength?: number | null; components: unknown[]; checkpointStatus?: unknown; recipeOptions: Record<string, unknown> };
+type Capability = { modelId: string; taskType: string; testStatus?: "passed" | "failed" | null; testedAt?: string | null; failureClassification?: string | null; failureMessage?: string | null; failureReason?: string | null; toolCallingSupported?: boolean };
+type ModelDetails = { model: Model; effectiveOptions: Record<string, unknown> | null; detailSupported: boolean; optionsSupported: boolean; runtimeOptionsError?: string | null };
+type TtsTest = { capability: Capability; audioBase64: string | null; mimeType: string | null };
+
+function supports(model: Model, task: "chat" | "transcription" | "tts") {
+  const labels = model.labels.map((label) => label.toLowerCase());
+  if (task === "chat") return labels.some((label) => ["chat", "tool-calling", "chat-transcription"].includes(label));
+  if (task === "transcription") return labels.some((label) => ["transcription", "realtime-transcription", "chat-transcription"].includes(label));
+  return labels.includes("tts");
+}
+
+function modelBackend(model: Model, options: Record<string, unknown> | null) {
+  const candidate = options?.effective ?? options?.options ?? model.recipeOptions;
+  if (!candidate || typeof candidate !== "object" || Array.isArray(candidate)) return { backend: "Not reported", device: "Not reported" };
+  const data = candidate as Record<string, unknown>;
+  const backend = [data.backend, data.llamacpp_backend, data.flm_backend, data.whispercpp_backend].find((value) => typeof value === "string");
+  const device = [data.device, data.llamacpp_device, data.flm_device, data.whispercpp_device, data.device_type, data.target].find((value) => typeof value === "string");
+  return { backend: typeof backend === "string" ? backend : "Not reported", device: typeof device === "string" ? device : "Not reported" };
+}
 
 export default function AssistantSettings() {
-  const [settings,setSettings]=useState<Setting[]>([]);
-  const [models,setModels]=useState<Model[]>([]);
-  const [health,setHealth]=useState("");
-  const [message,setMessage]=useState("");
-  const [lemonadeKey,setLemonadeKey]=useState("");
-  const [elevenKey,setElevenKey]=useState("");
-  const [voiceStatus,setVoiceStatus]=useState("");
-  const [microphones,setMicrophones]=useState<MediaDeviceInfo[]>([]);
-  const [microphoneId,setMicrophoneId]=useState(()=>localStorage.getItem("thoth-assistant-microphone")??"");
-  useEffect(()=>{void Promise.all([invoke<Setting[]>("assistant_get_settings"),invoke<Model[]>("assistant_get_models")]).then(([rows,available])=>{setSettings(rows);setModels(available);}).catch((reason:unknown)=>setMessage(`Lemonade not available yet: ${String(reason)}`));if(navigator.mediaDevices?.enumerateDevices)void navigator.mediaDevices.enumerateDevices().then((devices)=>setMicrophones(devices.filter((device)=>device.kind==="audioinput"))).catch(()=>{});},[]);
-  const value=(key:string,fallback="")=>settings.find((row)=>row.key===key)?.value??fallback;
-  const save=async(key:string,next:string)=>{try{await invoke("assistant_update_setting",{key,value:next});setSettings((current)=>current.map((row)=>row.key===key?{...row,value:next}:row));setMessage("Assistant preference saved locally.");}catch(reason){setMessage(String(reason));}};
-  const field=(key:string,label:string,type="text",fallback="")=><label key={key} className="grid gap-1.5 text-[11px] text-[#c5cdc6]"><span>{label}</span><input type={type} value={value(key,fallback)} onChange={(event)=>setSettings((current)=>current.map((row)=>row.key===key?{...row,value:event.target.value}:row))} onBlur={(event)=>void save(key,event.target.value)} className="h-9 rounded-md border border-line bg-[#121513] px-3 text-[11px] text-paper outline-none" /></label>;
-  const toggle=(key:string,label:string)=> <label key={key} className="flex items-center gap-2 text-[11px] text-[#c5cdc6]"><input type="checkbox" checked={value(key)==="true"} onChange={(event)=>void save(key,String(event.target.checked))}/>{label}</label>;
+  const [settings, setSettings] = useState<Setting[]>([]);
+  const [models, setModels] = useState<Model[]>([]);
+  const [details, setDetails] = useState<Record<string, ModelDetails>>({});
+  const [capabilities, setCapabilities] = useState<Record<string, Capability | null>>({});
+  const [health, setHealth] = useState<Record<string, unknown> | null>(null);
+  const [message, setMessage] = useState("");
+  const [busyTask, setBusyTask] = useState("");
+  const [lemonadeKey, setLemonadeKey] = useState("");
+  const [elevenKey, setElevenKey] = useState("");
+  const [microphones, setMicrophones] = useState<MediaDeviceInfo[]>([]);
+  const [microphoneId, setMicrophoneId] = useState(() => localStorage.getItem("thoth-assistant-microphone") ?? "");
+  const transcriptionFile = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    void invoke<Setting[]>("assistant_get_settings").then((rows) => setSettings(rows)).catch((reason: unknown) => setMessage(String(reason)));
+    void refreshModels();
+    if (navigator.mediaDevices?.enumerateDevices) void navigator.mediaDevices.enumerateDevices().then((devices) => setMicrophones(devices.filter((device) => device.kind === "audioinput"))).catch(() => {});
+  }, []);
+
+  const value = (key: string, fallback = "") => settings.find((row) => row.key === key)?.value ?? fallback;
+  const downloaded = useMemo(() => models.filter((model) => model.downloaded), [models]);
+  const selected = { chat: value("assistant_model_id"), transcription: value("assistant_whisper_model_id"), tts: value("assistant_kokoro_model_id", "kokoro-v1") };
+  const candidates = (task: "chat" | "transcription" | "tts") => downloaded.filter((model) => supports(model, task));
+
+  async function refreshModels() {
+    setBusyTask("refresh");
+    try {
+      const rows = await invoke<Model[]>("assistant_refresh_models");
+      setModels(rows);
+      setMessage(`Discovered ${rows.length} Lemonade models; ${rows.filter((model) => model.downloaded).length} downloaded.`);
+    } catch (reason) { setMessage(`Model discovery failed: ${String(reason)}`); }
+    finally { setBusyTask(""); }
+  }
+
+  async function save(key: string, next: string) {
+    try {
+      await invoke("assistant_update_setting", { key, value: next });
+      setSettings((current) => current.some((row) => row.key === key) ? current.map((row) => row.key === key ? { ...row, value: next } : row) : [...current, { key, value: next }]);
+      setMessage("Assistant preference saved locally.");
+    } catch (reason) { setMessage(String(reason)); }
+  }
+
+  async function selectModel(task: "chat" | "transcription" | "tts", modelId: string) {
+    const key = task === "chat" ? "assistant_model_id" : task === "transcription" ? "assistant_whisper_model_id" : "assistant_kokoro_model_id";
+    await save(key, modelId);
+  }
+
+  async function loadModelDiagnostics(modelId: string, task: string) {
+    if (!modelId) return;
+    const [modelDetails, capability] = await Promise.all([
+      invoke<ModelDetails>("assistant_get_model_details", { modelId }).catch(() => null),
+      invoke<Capability>("assistant_get_model_task_capability", { modelId, taskType: task }).catch(() => null),
+    ]);
+    if (modelDetails) setDetails((current) => ({ ...current, [modelId]: modelDetails }));
+    setCapabilities((current) => ({ ...current, [`${modelId}:${task}`]: capability }));
+  }
+
+  useEffect(() => { for (const [task, modelId] of Object.entries(selected)) void loadModelDiagnostics(modelId, task === "chat" ? "tool_calling" : task); }, [selected.chat, selected.transcription, selected.tts]);
+
+  async function testTools() {
+    const modelId = selected.chat;
+    if (!modelId) return;
+    setBusyTask("chat");
+    try {
+      const result = await invoke<Capability>("assistant_test_tool_calling", { modelId });
+      setCapabilities((current) => ({ ...current, [`${modelId}:tool_calling`]: { ...result, testStatus: result.toolCallingSupported ? "passed" : "failed", taskType: "tool_calling" } }));
+      setMessage(result.toolCallingSupported ? "Tool-calling test passed for the selected reasoning model." : `Tool-calling test failed: ${result.failureReason ?? "the model did not return a valid function call"}`);
+    } catch (reason) { setMessage(`Tool-calling test failed: ${String(reason)}`); }
+    finally { setBusyTask(""); }
+  }
+
+  async function testTranscription(file: File) {
+    const modelId = selected.transcription;
+    if (!modelId) return;
+    setBusyTask("transcription");
+    try {
+      const wavBase64 = await blobToMonoPcm16Wav(file);
+      if (wavBase64.length > 1_000_000) throw new Error("Choose a recording of 15 seconds or less.");
+      const result = await invoke<Capability>("assistant_test_transcription", { modelId, wavBase64 });
+      setCapabilities((current) => ({ ...current, [`${modelId}:transcription`]: result }));
+      setMessage(result.testStatus === "passed" ? "Transcription test passed for the selected recognition model." : `Transcription test failed: ${result.failureMessage ?? "provider error"}`);
+    } catch (reason) { setMessage(`Transcription test failed: ${String(reason)}`); }
+    finally { setBusyTask(""); if (transcriptionFile.current) transcriptionFile.current.value = ""; }
+  }
+
+  async function testTts() {
+    const modelId = selected.tts;
+    if (!modelId) return;
+    setBusyTask("tts");
+    try {
+      const result = await invoke<TtsTest>("assistant_test_tts", { modelId });
+      setCapabilities((current) => ({ ...current, [`${modelId}:tts`]: result.capability }));
+      if (!result.audioBase64 || !result.mimeType) {
+        setMessage(`Text-to-speech test failed (${result.capability.failureClassification ?? "provider error"}): ${result.capability.failureMessage ?? "No audio returned."}`);
+        return;
+      }
+      const audio = new Audio(`data:${result.mimeType};base64,${result.audioBase64}`);
+      await audio.play();
+      setMessage("Text-to-speech test returned playable audio from the selected local model.");
+    } catch (reason) { setMessage(`Text-to-speech test failed: ${String(reason)}`); }
+    finally { setBusyTask(""); }
+  }
+
+  const field = (key: string, label: string, type = "text", fallback = "") => <label key={key} className="grid gap-1.5 text-[11px] text-[#c5cdc6]"><span>{label}</span><input type={type} value={value(key, fallback)} onChange={(event) => setSettings((current) => current.map((row) => row.key === key ? { ...row, value: event.target.value } : row))} onBlur={(event) => void save(key, event.target.value)} className="h-9 rounded-md border border-line bg-[#121513] px-3 text-[11px] text-paper outline-none" /></label>;
+  const toggle = (key: string, label: string) => <label key={key} className="flex items-center gap-2 text-[11px] text-[#c5cdc6]"><input type="checkbox" checked={value(key) === "true"} onChange={(event) => void save(key, String(event.target.checked))} />{label}</label>;
+
+  const modelCard = (task: "chat" | "transcription" | "tts", title: string, taskType: string) => {
+    const modelId = selected[task];
+    const model = models.find((entry) => entry.id === modelId);
+    const diagnostic = details[modelId];
+    const capability = capabilities[`${modelId}:${taskType}`];
+    const runtime = diagnostic ? modelBackend(diagnostic.model, diagnostic.effectiveOptions) : { backend: "Loading…", device: "Loading…" };
+    const optionsSource = diagnostic?.optionsSupported ? "Lemonade effective runtime options" : diagnostic ? "Per-model options endpoint unavailable" : "Loading runtime options…";
+    return <section key={task} className="space-y-3 rounded-lg border border-line bg-[#111512] p-4" aria-label={`${title} model settings`}>
+      <div><h4 className="m-0 text-[12px] font-medium text-paper">{title}</h4><p className="mb-0 mt-1 text-[10px] text-muted">Independent model choice. Tests run only when you select a test action.</p></div>
+      <label className="grid gap-1.5 text-[11px] text-[#c5cdc6]">Model<select aria-label={title} value={modelId} onChange={(event) => void selectModel(task, event.target.value)} className="h-9 rounded-md border border-line bg-[#121513] px-3 text-[11px] text-paper"><option value="">Select a downloaded model</option>{candidates(task).map((entry) => <option key={entry.id} value={entry.id}>{entry.id}</option>)}{model && !candidates(task).some((entry) => entry.id === model.id) && <option value={model.id}>{model.id} (legacy label)</option>}</select></label>
+      {!candidates(task).length && <p className="text-[10px] text-amber-100">No downloaded models currently advertise this capability.</p>}
+      <div className="grid grid-cols-2 gap-2 text-[10px] text-muted"><span>Download: <b className={model?.downloaded ? "text-moss" : "text-amber-100"}>{model?.downloaded ? "Downloaded" : "Unavailable"}</b></span><span>Recipe: <b className="text-paper">{model?.recipe ?? "Unknown"}</b></span><span>Backend: <b className="text-paper">{runtime.backend}</b></span><span>Device: <b className="text-paper">{runtime.device}</b></span><span className="col-span-2">Supported backends: <b className="text-paper">{model?.supportedBackends?.join(", ") || "Not reported"}</b></span><span className="col-span-2">Labels: <b className="text-paper">{model?.labels.join(", ") || "None reported"}</b></span><span className="col-span-2">Max context / current context: <b className="text-paper">{model?.maxContextWindow ?? "Not reported"} / {model?.contextLength ?? "Not reported"}</b></span></div>
+      <p className="m-0 text-[9px] text-muted">Runtime source: {optionsSource}{diagnostic?.runtimeOptionsError ? ` (${diagnostic.runtimeOptionsError})` : ""}{diagnostic?.model.checkpointStatus ? ` · checkpoint ${JSON.stringify(diagnostic.model.checkpointStatus)}` : ""}</p>
+      <p className="m-0 text-[9px] text-muted">Individual model endpoint: {diagnostic ? diagnostic.detailSupported ? "available" : "not supported by this Lemonade server" : "checking"}</p>
+      <p className="m-0 text-[10px] text-muted">Advertised: {model && supports(model, task) ? "Yes" : "No"} · Test: {capability?.testStatus ?? "Not tested"}{capability?.testedAt ? ` · ${capability.testedAt}` : ""}</p>
+      {capability?.failureClassification && <p className="m-0 text-[10px] text-rose-200">Last failure ({capability.failureClassification}): {capability.failureMessage}</p>}
+      {task === "chat" && <button type="button" disabled={!modelId || busyTask !== ""} onClick={() => void testTools()} className="rounded border border-line px-3 py-2 text-[10px] text-paper disabled:opacity-50">{busyTask === "chat" ? "Testing…" : "Test tool calling"}</button>}
+      {task === "transcription" && <><input ref={transcriptionFile} type="file" accept="audio/*,.wav" className="hidden" aria-label="Recording for transcription test" onChange={(event) => { const file = event.target.files?.[0]; if (file) void testTranscription(file); }} /><button type="button" disabled={!modelId || busyTask !== ""} onClick={() => transcriptionFile.current?.click()} className="rounded border border-line px-3 py-2 text-[10px] text-paper disabled:opacity-50">{busyTask === "transcription" ? "Testing…" : "Choose short recording and test"}</button></>}
+      {task === "tts" && <button type="button" disabled={!modelId || busyTask !== ""} onClick={() => void testTts()} className="rounded border border-line px-3 py-2 text-[10px] text-paper disabled:opacity-50">{busyTask === "tts" ? "Testing…" : "Test local speech"}</button>}
+    </section>;
+  };
+
   return <section className="mb-3 rounded-xl border border-line bg-panel">
-    <div className="border-b border-line px-5 py-4"><h2 className="m-0 text-[12px] font-medium text-[#d7ddd8]">Assistant and voice</h2><p className="mb-0 mt-1 text-[10px] text-muted">Local Lemonade inference, push-to-talk transcription and optional speech output.</p></div>
-    <div className="grid gap-4 px-5 py-5 md:grid-cols-2">
-      <div className="space-y-3"><h3 className="text-[11px] font-medium text-moss">Local AI</h3>{field("assistant_lemonade_endpoint","Lemonade endpoint","url","http://127.0.0.1:13305")}<label className="grid gap-1.5 text-[11px] text-[#c5cdc6]">Model<select value={value("assistant_model_id")} onChange={(event)=>void save("assistant_model_id",event.target.value)} className="h-9 rounded-md border border-line bg-[#121513] px-3 text-[11px] text-paper">{models.filter((model)=>model.downloaded).map((model)=><option key={model.id} value={model.id}>{model.id}</option>)}</select></label><div className="flex gap-2"><button onClick={()=>void invoke("assistant_test_connection").then((result)=>setHealth(JSON.stringify(result))).catch((e)=>setHealth(String(e)))} className="rounded border border-line px-3 py-2 text-[10px] text-paper">Test connection</button><button onClick={()=>void invoke("assistant_test_tool_calling",{modelId:value("assistant_model_id")}).then((result)=>setHealth(JSON.stringify(result))).catch((e)=>setHealth(String(e)))} className="rounded border border-line px-3 py-2 text-[10px] text-paper">Test tool calling</button></div><p className="text-[10px] text-muted">{health}</p>{field("assistant_temperature","Temperature","number","0.2")}{field("assistant_max_response_tokens","Maximum response tokens","number","1200")}{field("assistant_context_limit","Context character limit","number","16000")}</div>
-      <div className="space-y-3"><h3 className="text-[11px] font-medium text-moss">Speech and privacy</h3>{field("assistant_whisper_model_id","Whisper model","text","whisper-v3-turbo-FLM")}{field("assistant_input_language","Recognition language","text","auto")}{field("assistant_recording_limit_seconds","Maximum recording seconds","number","120")}<label className="grid gap-1.5 text-[11px] text-[#c5cdc6]">Microphone (permission is requested only when recording starts)<select aria-label="Microphone device" value={microphoneId} onChange={(event)=>{setMicrophoneId(event.target.value);localStorage.setItem("thoth-assistant-microphone",event.target.value);}} className="h-9 rounded-md border border-line bg-[#121513] px-3 text-[11px] text-paper"><option value="">System default</option>{microphones.map((device,index)=><option key={device.deviceId||index} value={device.deviceId}>{device.label||`Microphone ${index+1}`}</option>)}</select></label>
-        <label className="grid gap-1.5 text-[11px] text-[#c5cdc6]">Speech provider<select value={value("assistant_tts_provider","auto")} onChange={(event)=>void save("assistant_tts_provider",event.target.value)} className="h-9 rounded-md border border-line bg-[#121513] px-3 text-[11px] text-paper"><option value="auto">Automatic</option><option value="kokoro">Kokoro local</option><option value="elevenlabs">ElevenLabs cloud</option></select></label>
-        {field("assistant_elevenlabs_voice_id","ElevenLabs voice ID")}{field("assistant_elevenlabs_model_id","ElevenLabs model","text","eleven_multilingual_v2")}{field("assistant_kokoro_voice","Kokoro voice","text","af_heart")}{field("assistant_speaking_speed","Speaking speed","number","1.0")}{field("assistant_playback_volume","Playback volume","number","0.8")}{toggle("assistant_auto_fallback","Use Kokoro when ElevenLabs fails")}{toggle("assistant_kokoro_enabled","Enable local Kokoro")}
-        <div className="rounded border border-amber-800/40 bg-amber-950/20 p-2 text-[10px] text-amber-100">When enabled, ElevenLabs receives only the selected response text for speech synthesis. Microphone audio and conversation history are never sent to ElevenLabs.</div>{toggle("assistant_elevenlabs_consent","I consent to sending response text to ElevenLabs for speech")}{toggle("assistant_elevenlabs_enabled","Enable ElevenLabs cloud speech")}
-        <label className="flex items-center gap-2 text-[11px] text-[#c5cdc6]"><input type="password" autoComplete="new-password" value={lemonadeKey} placeholder="Optional Lemonade API key" onChange={(event)=>setLemonadeKey(event.target.value)} className="h-9 min-w-0 flex-1 rounded border border-line bg-[#121513] px-2"/><button onClick={()=>void invoke("assistant_store_secret",{account:"lemonade_api_key",secret:lemonadeKey}).then(()=>{setLemonadeKey("");setMessage("Lemonade credential stored securely.");}).catch((e)=>setMessage(String(e)))} className="rounded border border-line px-2 py-2">Store</button><button onClick={()=>void invoke("assistant_remove_secret",{account:"lemonade_api_key"}).then(()=>setMessage("Lemonade credential removed from Windows Credential Manager."))} className="rounded border border-line px-2 py-2">Remove</button></label>
-        <label className="flex items-center gap-2 text-[11px] text-[#c5cdc6]"><input type="password" autoComplete="new-password" value={elevenKey} placeholder="ElevenLabs API key" onChange={(event)=>setElevenKey(event.target.value)} className="h-9 min-w-0 flex-1 rounded border border-line bg-[#121513] px-2"/><button onClick={()=>void invoke("assistant_store_secret",{account:"elevenlabs_api_key",secret:elevenKey}).then(()=>{setElevenKey("");setMessage("ElevenLabs credential stored securely.");}).catch((e)=>setMessage(String(e)))} className="rounded border border-line px-2 py-2">Store</button><button onClick={()=>void invoke("assistant_remove_secret",{account:"elevenlabs_api_key"}).then(()=>setMessage("ElevenLabs credential removed from Windows Credential Manager."))} className="rounded border border-line px-2 py-2">Remove</button></label>
-        <button onClick={()=>{const requestId=crypto.randomUUID();void invoke<{audioBase64:string;mimeType:string;provider:string;volume:number}>("assistant_speak",{requestId,text:"THOTH local voice is ready."}).then((result)=>{const player=new Audio(`data:${result.mimeType};base64,${result.audioBase64}`);player.volume=result.volume;void player.play();setVoiceStatus(`Speech test used ${result.provider}.`);}).catch((error)=>setVoiceStatus(`Speech test failed: ${String(error)}`));}} className="rounded border border-line px-3 py-2 text-[10px] text-paper">Test selected voice</button>{voiceStatus&&<p role="status" className="text-[10px] text-muted">{voiceStatus}</p>}
-      </div>
-      <div className="space-y-3"><h3 className="text-[11px] font-medium text-moss">Local history</h3>{toggle("assistant_history_enabled","Save conversations on this device")}{field("assistant_retention_days","Conversation retention days","number","365")}{toggle("assistant_audio_retention","Retain push-to-talk recordings after transcription (off by default)")}<button onClick={()=>{if(window.confirm("Clear all assistant conversations and retained recordings? This cannot be undone."))void invoke("assistant_clear_history").then(()=>setMessage("Conversation history and retained audio cleared."));}} className="rounded border border-rose-900/40 px-3 py-2 text-[10px] text-rose-200">Clear conversation history</button></div>
-      {message&&<p role="alert" className="text-[10px] text-muted">{message}</p>}
+    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-5 py-4"><div><h2 className="m-0 text-[12px] font-medium text-[#d7ddd8]">Assistant and voice</h2><p className="mb-0 mt-1 text-[10px] text-muted">Independent local models for chat, transcription, and speech generation.</p></div><button type="button" disabled={busyTask !== ""} onClick={() => void refreshModels()} className="rounded border border-line px-3 py-2 text-[10px] text-paper disabled:opacity-50">{busyTask === "refresh" ? "Refreshing…" : "Refresh Models"}</button></div>
+    <div className="space-y-4 px-5 py-5">
+      <div className="grid gap-3 xl:grid-cols-3">{modelCard("chat", "Reasoning model", "tool_calling")}{modelCard("transcription", "Speech recognition model", "transcription")}{modelCard("tts", "Speech generation model", "tts")}</div>
+      <div className="grid gap-4 md:grid-cols-2"><section className="space-y-3 rounded-lg border border-line p-4"><h3 className="m-0 text-[11px] font-medium text-moss">Lemonade connection</h3><label className="grid gap-1.5 text-[11px] text-[#c5cdc6]">Endpoint<input value={value("assistant_lemonade_endpoint", "http://127.0.0.1:13305")} onChange={(event) => setSettings((current) => current.map((row) => row.key === "assistant_lemonade_endpoint" ? { ...row, value: event.target.value } : row))} onBlur={(event) => void save("assistant_lemonade_endpoint", event.target.value)} className="h-9 rounded-md border border-line bg-[#121513] px-3 text-[11px] text-paper" /></label><button type="button" onClick={() => void invoke<Record<string, unknown>>("assistant_test_connection").then(setHealth).catch((error) => setMessage(`Connection test failed: ${String(error)}`))} className="rounded border border-line px-3 py-2 text-[10px] text-paper">Test connection</button>{health && <p role="status" className="text-[10px] text-muted">Lemonade {String(health.serverVersion ?? "version unknown")} · {String(health.status ?? "status unknown")} · loaded model {String(health.loadedModel ?? "none")}</p>}{field("assistant_temperature", "Temperature", "number", "0.2")}{field("assistant_max_response_tokens", "Maximum response tokens", "number", "1200")}{field("assistant_context_limit", "Context character limit", "number", "16000")}{field("assistant_input_language", "Recognition language", "text", "auto")}{field("assistant_recording_limit_seconds", "Maximum recording seconds", "number", "120")}<label className="grid gap-1.5 text-[11px] text-[#c5cdc6]">Microphone (permission requested only when recording starts)<select aria-label="Microphone device" value={microphoneId} onChange={(event) => { setMicrophoneId(event.target.value); localStorage.setItem("thoth-assistant-microphone", event.target.value); }} className="h-9 rounded-md border border-line bg-[#121513] px-3 text-[11px] text-paper"><option value="">System default</option>{microphones.map((device, index) => <option key={device.deviceId || index} value={device.deviceId}>{device.label || `Microphone ${index + 1}`}</option>)}</select></label></section>
+      <section className="space-y-3 rounded-lg border border-line p-4"><h3 className="m-0 text-[11px] font-medium text-moss">Text-to-speech and privacy</h3><label className="grid gap-1.5 text-[11px] text-[#c5cdc6]">Speech provider<select value={value("assistant_tts_provider", "auto")} onChange={(event) => void save("assistant_tts_provider", event.target.value)} className="h-9 rounded-md border border-line bg-[#121513] px-3 text-[11px] text-paper"><option value="auto">Automatic</option><option value="kokoro">Local model</option><option value="elevenlabs">ElevenLabs cloud</option></select></label>{field("assistant_elevenlabs_voice_id", "ElevenLabs voice ID")}{field("assistant_elevenlabs_model_id", "ElevenLabs model", "text", "eleven_multilingual_v2")}{field("assistant_kokoro_voice", "Local speech voice", "text", "af_heart")}{field("assistant_speaking_speed", "Speaking speed", "number", "1.0")}{field("assistant_playback_volume", "Playback volume", "number", "0.8")}{toggle("assistant_auto_fallback", "Use local speech when ElevenLabs fails")}{toggle("assistant_kokoro_enabled", "Enable local speech")}
+        <div className="rounded border border-amber-800/40 bg-amber-950/20 p-2 text-[10px] text-amber-100">When enabled, ElevenLabs receives only the selected response text for speech synthesis. Microphone audio and conversation history are never sent to ElevenLabs.</div>{toggle("assistant_elevenlabs_consent", "I consent to sending response text to ElevenLabs for speech")}{toggle("assistant_elevenlabs_enabled", "Enable ElevenLabs cloud speech")}
+        <label className="flex items-center gap-2 text-[11px] text-[#c5cdc6]"><input type="password" autoComplete="new-password" value={lemonadeKey} placeholder="Optional Lemonade API key" onChange={(event) => setLemonadeKey(event.target.value)} className="h-9 min-w-0 flex-1 rounded border border-line bg-[#121513] px-2" /><button onClick={() => void invoke("assistant_store_secret", { account: "lemonade_api_key", secret: lemonadeKey }).then(() => { setLemonadeKey(""); setMessage("Lemonade credential stored securely."); }).catch((error) => setMessage(String(error)))} className="rounded border border-line px-2 py-2">Store</button><button onClick={() => void invoke("assistant_remove_secret", { account: "lemonade_api_key" }).then(() => setMessage("Lemonade credential removed from Windows Credential Manager."))} className="rounded border border-line px-2 py-2">Remove</button></label>
+        <label className="flex items-center gap-2 text-[11px] text-[#c5cdc6]"><input type="password" autoComplete="new-password" value={elevenKey} placeholder="ElevenLabs API key" onChange={(event) => setElevenKey(event.target.value)} className="h-9 min-w-0 flex-1 rounded border border-line bg-[#121513] px-2" /><button onClick={() => void invoke("assistant_store_secret", { account: "elevenlabs_api_key", secret: elevenKey }).then(() => { setElevenKey(""); setMessage("ElevenLabs credential stored securely."); }).catch((error) => setMessage(String(error)))} className="rounded border border-line px-2 py-2">Store</button><button onClick={() => void invoke("assistant_remove_secret", { account: "elevenlabs_api_key" }).then(() => setMessage("ElevenLabs credential removed from Windows Credential Manager."))} className="rounded border border-line px-2 py-2">Remove</button></label></section></div>
+      <section className="space-y-3 rounded-lg border border-line p-4"><h3 className="m-0 text-[11px] font-medium text-moss">Local history</h3><div className="flex flex-wrap gap-4">{toggle("assistant_history_enabled", "Save conversations on this device")}{toggle("assistant_audio_retention", "Retain push-to-talk recordings after transcription (off by default)")}</div>{field("assistant_retention_days", "Conversation retention days", "number", "365")}<button onClick={() => { if (window.confirm("Clear all assistant conversations and retained recordings? This cannot be undone.")) void invoke("assistant_clear_history").then(() => setMessage("Conversation history and retained audio cleared.")); }} className="rounded border border-rose-900/40 px-3 py-2 text-[10px] text-rose-200">Clear conversation history</button></section>
+      {message && <p role="alert" aria-live="polite" className="text-[10px] text-muted">{message}</p>}
     </div>
   </section>;
 }

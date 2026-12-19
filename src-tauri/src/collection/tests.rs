@@ -547,7 +547,16 @@ async fn cancellation_finishes_active_job_and_stops_inflight_source_work() {
             )
             .await
     });
-    sleep(Duration::from_millis(20)).await;
+    tokio::time::timeout(Duration::from_secs(1), async {
+        loop {
+            if !database.collection_status().await.unwrap().jobs.is_empty() {
+                break;
+            }
+            sleep(Duration::from_millis(5)).await;
+        }
+    })
+    .await
+    .expect("collection job should become visible before cancellation");
     token.cancel();
     let summary = tokio::time::timeout(Duration::from_secs(1), task)
         .await

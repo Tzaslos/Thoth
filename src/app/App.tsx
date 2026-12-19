@@ -35,6 +35,10 @@ import { useTheme } from "../lib/theme/useTheme";
 
 type AppInfo = {
   version: string;
+  releaseDesignation: string;
+  sourceCommit: string;
+  buildDateUtc: string;
+  targetArchitecture: string;
   databasePath: string;
   deploymentMode: string;
   logLevel: string;
@@ -146,6 +150,10 @@ function AppShell() {
             <Settings2 size={16} strokeWidth={1.8} className={activePage === "Settings" ? "text-moss" : ""} />
             <span className="nav-label">Settings</span>
           </button>
+          <button type="button" aria-label="AI Settings" onClick={() => setActivePage("AI Settings")} className={`nav-item flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-[13px] transition ${activePage === "AI Settings" ? "nav-selected text-paper" : "text-muted hover:bg-[var(--interactive-hover)] hover:text-paper"}`}>
+            <Bot size={16} strokeWidth={1.8} className={activePage === "AI Settings" ? "text-moss" : ""} />
+            <span className="nav-label">AI Settings</span>
+          </button>
           <button type="button" onClick={() => setActivePage("Help & about")} className={`nav-item flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-[13px] transition ${activePage === "Help & about" ? "nav-selected text-paper" : "text-muted hover:bg-[var(--interactive-hover)] hover:text-paper"}`}>
             <CircleHelp size={16} strokeWidth={1.8} />
             <span className="nav-label">Help &amp; about</span>
@@ -165,8 +173,8 @@ function AppShell() {
             </div>
           </div>
           <div className="mt-3 flex items-center justify-between px-1 text-[9px] text-muted">
-            <span>THOTH v{appInfo?.version ?? "—"}</span>
-            <span className="font-mono">FOUNDATION</span>
+            <span>THOTH {appInfo?.releaseDesignation ?? ""}</span>
+            <span className="font-mono" title={appInfo?.sourceCommit ?? "Build identity unavailable"}>{appInfo?.sourceCommit?.slice(0, 8) ?? "BUILD —"}</span>
           </div>
         </div>
       </aside>
@@ -198,6 +206,10 @@ function AppShell() {
             <OverviewPage selectedLeague={selectedLeague} onCollection={() => setActivePage("Collection")} onExplorer={() => setActivePage("Market explorer")} onOpenItem={(itemId, categoryId) => { setMarketFocus({ itemId, categoryId }); setActivePage("Market explorer"); }} />
           ) : activePage === "Settings" && settingsReady ? (
             <SettingsPage appInfo={appInfo} settings={settings} error={error} onSave={saveSetting} />
+          ) : activePage === "AI Settings" ? (
+            <AssistantSettings />
+          ) : activePage === "Help & about" ? (
+            <AboutPage appInfo={appInfo} />
           ) : activePage === "Assistant" ? (
             <div className="min-h-[60vh]" />
           ) : activePage === "Analytics" ? (
@@ -268,8 +280,6 @@ function SettingsPage({
       <AppearanceSettings settings={settings} onSave={onSave} />
       <CollectionSettings settings={settings} onSave={onSave} />
       <RetentionSettings onSave={onSave} />
-      <AssistantSettings />
-
       <section className="mb-3 rounded-xl border border-line bg-panel">
         <div className="border-b border-line px-5 py-4"><h2 className="m-0 text-[12px] font-medium text-paper">Logging</h2><p className="mb-0 mt-1 text-[10px] text-muted">Choose the minimum event level for the local backend.</p></div>
         <div className="grid gap-5 px-5 py-5 sm:grid-cols-[1fr_1.4fr] sm:items-end">
@@ -291,6 +301,25 @@ function SettingsPage({
       </section>
     </div>
   );
+}
+
+function AboutPage({ appInfo }: { appInfo: AppInfo | null }) {
+  const fields = [
+    ["Application version", appInfo?.version],
+    ["Release designation", appInfo?.releaseDesignation],
+    ["Source commit", appInfo?.sourceCommit],
+    ["Build date (UTC)", appInfo?.buildDateUtc],
+    ["Target architecture", appInfo?.targetArchitecture],
+  ] as const;
+
+  return <div className="max-w-[900px]">
+    <div className="mb-7"><div className="mb-2 flex items-center gap-2 text-[10px] uppercase tracking-[0.16em] text-muted"><span className="h-px w-5 bg-moss/70" />Application details</div><h1 className="m-0 text-[28px] font-medium tracking-[-0.035em] text-paper">Help &amp; About</h1><p className="mb-0 mt-2 text-[12px] text-muted">Build identity for confirming that this device runs the intended THOTH release.</p></div>
+    <section aria-label="Build information" className="rounded-xl border border-line bg-panel">
+      <div className="border-b border-line px-5 py-4"><h2 className="m-0 text-[12px] font-medium text-paper">Build information</h2><p className="mb-0 mt-1 text-[10px] text-muted">Embedded during compilation; no runtime Git access is used.</p></div>
+      <dl className="grid gap-4 px-5 py-5 sm:grid-cols-2">{fields.map(([label, value]) => <div key={label} className="min-w-0"><dt className="text-[10px] uppercase tracking-wide text-muted">{label}</dt><dd className="mb-0 mt-1 break-all font-mono text-[12px] text-paper">{value || "Unavailable"}</dd></div>)}</dl>
+    </section>
+    <section className="mt-4 rounded-xl border border-line bg-panel px-5 py-4"><h2 className="m-0 text-[12px] font-medium text-paper">Remote AI setup</h2><p className="mb-0 mt-2 text-[11px] leading-relaxed text-muted">Open <strong className="text-paper">AI Settings</strong> in the sidebar to select Local or Remote mode. Remote mode connects to a configured THOTH host over verified HTTPS and does not require a local Lemonade server.</p></section>
+  </div>;
 }
 
 function EmptyPage({ title, onBack }: { title: string; onBack: () => void }) {

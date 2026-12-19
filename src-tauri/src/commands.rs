@@ -29,6 +29,10 @@ use crate::{
 #[serde(rename_all = "camelCase")]
 pub struct AppInfo {
     version: &'static str,
+    release_designation: &'static str,
+    source_commit: &'static str,
+    build_date_utc: &'static str,
+    target_architecture: &'static str,
     database_path: String,
     deployment_mode: String,
     log_level: String,
@@ -98,6 +102,10 @@ fn command_error(error: AppError) -> CommandError {
 pub fn get_app_info(state: State<'_, AppState>) -> AppInfo {
     AppInfo {
         version: env!("CARGO_PKG_VERSION"),
+        release_designation: env!("THOTH_RELEASE_DESIGNATION"),
+        source_commit: env!("THOTH_BUILD_COMMIT"),
+        build_date_utc: env!("THOTH_BUILD_DATE_UTC"),
+        target_architecture: env!("THOTH_TARGET_ARCHITECTURE"),
         database_path: state.config.database_path().display().to_string(),
         deployment_mode: state.config.deployment_mode().to_owned(),
         log_level: state.config.log_level().to_owned(),

@@ -17,7 +17,7 @@ use crate::{
 
 use super::{
     context, conversation,
-    model_provider::{validate_endpoint, LemonadeClient},
+    model_provider::{validate_endpoint, validate_remote_endpoint, LemonadeClient},
     tool_executor, tool_registry,
 };
 
@@ -190,12 +190,19 @@ impl AssistantService {
             key: "assistant_elevenlabs_api_key_configured".into(),
             value: bool_text(self.has_credential("elevenlabs_api_key")),
         });
+        output.push(AssistantSetting {
+            key: "assistant_remote_ai_credential_configured".into(),
+            value: bool_text(self.has_credential("remote_gateway_credential")),
+        });
         Ok(output)
     }
 
     pub async fn update_setting(&self, key: &str, value: &str) -> Result<(), AppError> {
         let allowed = [
             "assistant_lemonade_endpoint",
+            "assistant_ai_connection_mode",
+            "assistant_remote_ai_endpoint",
+            "assistant_remote_ai_client_id",
             "assistant_model_id",
             "assistant_temperature",
             "assistant_max_response_tokens",
@@ -223,6 +230,25 @@ impl AssistantService {
         }
         match key {
             "assistant_lemonade_endpoint" => validate_endpoint(value)?,
+            "assistant_ai_connection_mode" => {
+                if !matches!(value, "local" | "remote" | "disabled") {
+                    return Err(invalid(
+                        "AI connection mode must be local, remote, or disabled",
+                    ));
+                }
+            }
+            "assistant_remote_ai_endpoint" => {
+                if !value.trim().is_empty() {
+                    validate_remote_endpoint(value)?;
+                }
+            }
+            "assistant_remote_ai_client_id" => {
+                if value.len() > 100 || value.chars().any(char::is_control) {
+                    return Err(invalid(
+                        "remote client ID must be at most 100 printable characters",
+                    ));
+                }
+            }
             "assistant_model_id"
             | "assistant_whisper_model_id"
             | "assistant_kokoro_model_id"
@@ -277,8 +303,10 @@ impl AssistantService {
     }
 
     pub fn store_secret(&self, account: &str, secret: &str) -> Result<(), AppError> {
-        if !matches!(account, "lemonade_api_key" | "elevenlabs_api_key")
-            || secret.trim().is_empty()
+        if !matches!(
+            account,
+            "lemonade_api_key" | "elevenlabs_api_key" | "remote_gateway_credential"
+        ) || secret.trim().is_empty()
             || secret.len() > 512
             || secret.contains('\0')
         {
@@ -297,7 +325,10 @@ impl AssistantService {
     }
 
     pub fn remove_secret(&self, account: &str) -> Result<(), AppError> {
-        if !matches!(account, "lemonade_api_key" | "elevenlabs_api_key") {
+        if !matches!(
+            account,
+            "lemonade_api_key" | "elevenlabs_api_key" | "remote_gateway_credential"
+        ) {
             return Err(invalid("unsupported credential type"));
         }
         match Entry::new(KEYRING_SERVICE, account)
@@ -322,14 +353,44 @@ impl AssistantService {
         self.secret(account).is_some()
     }
 
+    async fn provider_connection(&self) -> Result<(String, Option<String>), AppError> {
+        match self.setting("assistant_ai_connection_mode").await?.as_str() {
+            "remote" => {
+                let endpoint = self.setting("assistant_remote_ai_endpoint").await?;
+                validate_remote_endpoint(&endpoint)?;
+                if self
+                    .setting("assistant_remote_ai_client_id")
+                    .await?
+                    .trim()
+                    .is_empty()
+                {
+                    return Err(invalid("configure the remote client ID before connecting"));
+                }
+                let credential = self
+                    .secret("remote_gateway_credential")
+                    .filter(|value| !value.trim().is_empty())
+                    .ok_or_else(|| {
+                        invalid(
+                            "store the remote AI client credential in Windows Credential Manager",
+                        )
+                    })?;
+                let client_id = self.setting("assistant_remote_ai_client_id").await?;
+                Ok((
+                    endpoint.trim_end_matches('/').to_owned(),
+                    Some(format!("thoth-remote:{client_id}:{credential}")),
+                ))
+            }
+            "disabled" => Err(invalid("AI connection is disabled in Assistant Settings")),
+            _ => Ok((
+                self.setting("assistant_lemonade_endpoint").await?,
+                self.secret("lemonade_api_key"),
+            )),
+        }
+    }
+
     pub async fn models(&self) -> Result<Vec<AssistantModel>, AppError> {
-        let response = self
-            .lemonade
-            .models(
-                &self.setting("assistant_lemonade_endpoint").await?,
-                self.secret("lemonade_api_key").as_deref(),
-            )
-            .await?;
+        let (endpoint, key) = self.provider_connection().await?;
+        let response = self.lemonade.models(&endpoint, key.as_deref()).await?;
         let rows = response
             .get("data")
             .and_then(Value::as_array)
@@ -347,8 +408,7 @@ impl AssistantService {
 
     pub async fn model_details(&self, model_id: &str) -> Result<AssistantModelDetails, AppError> {
         validate_model_id(model_id)?;
-        let endpoint = self.setting("assistant_lemonade_endpoint").await?;
-        let key = self.secret("lemonade_api_key");
+        let (endpoint, key) = self.provider_connection().await?;
         let listed = self
             .models()
             .await?
@@ -394,11 +454,8 @@ impl AssistantService {
     }
 
     pub async fn health(&self) -> Result<Value, AppError> {
-        let endpoint = self.setting("assistant_lemonade_endpoint").await?;
-        let health = self
-            .lemonade
-            .health(&endpoint, self.secret("lemonade_api_key").as_deref())
-            .await?;
+        let (endpoint, key) = self.provider_connection().await?;
+        let health = self.lemonade.health(&endpoint, key.as_deref()).await?;
         let models = self.models().await?;
         let selected = self.setting("assistant_model_id").await?;
         let available = models.iter().any(|m| m.id == selected && m.downloaded);
@@ -413,10 +470,10 @@ impl AssistantService {
     ) -> Result<AssistantModelCapability, AppError> {
         validate_model_id(model)?;
         self.validate_model_for_task(model, "tool_calling").await?;
-        let endpoint = self.setting("assistant_lemonade_endpoint").await?;
+        let (endpoint, key) = self.provider_connection().await?;
         let result = self
             .lemonade
-            .probe_tool_calling(&endpoint, model, self.secret("lemonade_api_key").as_deref())
+            .probe_tool_calling(&endpoint, model, key.as_deref())
             .await;
         let (supported, failure) = match result {
             Ok(true) => (true, None),
@@ -493,7 +550,7 @@ impl AssistantService {
                     "transcription test recording must be 15 seconds or shorter",
                 ));
             }
-            let endpoint = self.setting("assistant_lemonade_endpoint").await?;
+            let (endpoint, key) = self.provider_connection().await?;
             let language = self.setting("assistant_input_language").await?;
             let _transcript = self
                 .lemonade
@@ -502,7 +559,7 @@ impl AssistantService {
                     model_id,
                     &language,
                     wav,
-                    self.secret("lemonade_api_key").as_deref(),
+                    key.as_deref(),
                     &CancellationToken::new(),
                 )
                 .await?;
@@ -547,10 +604,18 @@ impl AssistantService {
         validate_model_id(model_id)?;
         self.validate_model_for_task(model_id, "tts").await?;
         let result = async {
-            let endpoint = self.setting("assistant_lemonade_endpoint").await?;
+            let (endpoint, remote_auth) = self.provider_connection().await?;
+            let (remote_client_id, remote_credential) = remote_auth
+                .as_deref()
+                .and_then(|auth| auth.strip_prefix("thoth-remote:"))
+                .and_then(|value| value.split_once(':'))
+                .map(|(id, credential)| (Some(id.to_owned()), Some(credential.to_owned())))
+                .unwrap_or((None, None));
             let settings = crate::voice::voice_settings::VoiceSettings {
                 provider: "kokoro".into(),
                 lemonade_endpoint: endpoint,
+                remote_client_id,
+                remote_credential,
                 elevenlabs_enabled: false,
                 elevenlabs_consent: false,
                 elevenlabs_voice_id: String::new(),
@@ -750,7 +815,7 @@ impl AssistantService {
             app,
             AssistantEvent::basic(request_id, conversation_id, "started", None),
         );
-        let endpoint = self.setting("assistant_lemonade_endpoint").await?;
+        let (endpoint, key) = self.provider_connection().await?;
         let model = self.setting("assistant_model_id").await?;
         let models = self.models().await?;
         let selected_model = models
@@ -811,7 +876,7 @@ impl AssistantService {
                     tools,
                     temperature,
                     max_tokens,
-                    self.secret("lemonade_api_key").as_deref(),
+                    key.as_deref(),
                     cancel,
                     |delta| {
                         emit(
@@ -1059,7 +1124,7 @@ impl AssistantService {
         let _guard = TempAudio(path.clone());
         let bytes = std::fs::read(&path)
             .map_err(|_| AppError::Collection("temporary recording could not be read".into()))?;
-        let endpoint = self.setting("assistant_lemonade_endpoint").await?;
+        let (endpoint, key) = self.provider_connection().await?;
         let model = self.setting("assistant_whisper_model_id").await?;
         let language = self.setting("assistant_input_language").await?;
         let transcript = self
@@ -1069,7 +1134,7 @@ impl AssistantService {
                 &model,
                 &language,
                 bytes,
-                self.secret("lemonade_api_key").as_deref(),
+                key.as_deref(),
                 &cancellation,
             )
             .await?;

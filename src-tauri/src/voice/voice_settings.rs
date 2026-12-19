@@ -5,6 +5,8 @@ use serde::Serialize;
 pub struct VoiceSettings {
     pub provider: String,
     pub lemonade_endpoint: String,
+    pub remote_client_id: Option<String>,
+    pub remote_credential: Option<String>,
     pub elevenlabs_enabled: bool,
     pub elevenlabs_consent: bool,
     pub elevenlabs_voice_id: String,

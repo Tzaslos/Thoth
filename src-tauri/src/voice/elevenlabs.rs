@@ -114,6 +114,8 @@ mod tests {
         VoiceSettings {
             provider: "elevenlabs".into(),
             lemonade_endpoint: "http://127.0.0.1:13305".into(),
+            remote_client_id: None,
+            remote_credential: None,
             elevenlabs_enabled: true,
             elevenlabs_consent: true,
             elevenlabs_voice_id: "voice ID unchanged".into(),

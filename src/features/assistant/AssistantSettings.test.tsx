@@ -120,4 +120,26 @@ describe("AssistantSettings model selection", () => {
     expect(screen.getAllByText(/Runtime test:/).some((element) => element.textContent?.includes("Not tested"))).toBe(true);
     expect(screen.getByRole("button", { name: "Test tool calling" }).hasAttribute("disabled")).toBe(false);
   });
+
+  it("configures remote HTTPS host credentials without placing them in SQLite settings", async () => {
+    invoke.mockImplementation(async (command: string) => {
+      if (command === "assistant_get_settings") return settings;
+      if (command === "assistant_refresh_models" || command === "assistant_get_models") return [model("chat-one", ["chat"])];
+      if (command === "assistant_get_model_details") return { model: model("chat-one", ["chat"]), effectiveOptions: null, detailSupported: false, optionsSupported: false };
+      if (command === "assistant_get_model_task_capability") return null;
+      return null;
+    });
+    render(<AssistantSettings />);
+    const mode = await screen.findByRole("combobox", { name: "AI connection mode" });
+    fireEvent.change(mode, { target: { value: "remote" } });
+    await waitFor(() => expect(invoke).toHaveBeenCalledWith("assistant_update_setting", { key: "assistant_ai_connection_mode", value: "remote" }));
+    fireEvent.change(screen.getByRole("textbox", { name: "Remote AI host endpoint" }), { target: { value: "https://host.example.ts.net" } });
+    fireEvent.blur(screen.getByRole("textbox", { name: "Remote AI host endpoint" }));
+    fireEvent.change(screen.getByRole("textbox", { name: "Remote AI client ID" }), { target: { value: "registered-client" } });
+    fireEvent.blur(screen.getByRole("textbox", { name: "Remote AI client ID" }));
+    fireEvent.change(screen.getByPlaceholderText("Client credential"), { target: { value: "secret-once" } });
+    fireEvent.click(screen.getAllByRole("button", { name: "Store" })[0]);
+    await waitFor(() => expect(invoke).toHaveBeenCalledWith("assistant_store_secret", { account: "remote_gateway_credential", secret: "secret-once" }));
+    expect(invoke).not.toHaveBeenCalledWith("assistant_update_setting", expect.objectContaining({ value: "secret-once" }));
+  });
 });

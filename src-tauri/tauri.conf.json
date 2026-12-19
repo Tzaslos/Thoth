@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "THOTH",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "identifier": "com.thoth.market-intelligence",
   "build": {
     "beforeDevCommand": "npm run dev",
@@ -26,10 +26,25 @@
   },
   "bundle": {
     "active": true,
-    "targets": "all",
-    "icon": ["icons/icon.ico", "icons/icon.png"],
+    "targets": [
+      "msi",
+      "nsis"
+    ],
+    "icon": [
+      "icons/icon.ico",
+      "icons/icon.png"
+    ],
     "category": "Productivity",
     "shortDescription": "Local-first PoE2 market intelligence",
-    "longDescription": "Collect, store, and analyze Path of Exile 2 market data locally."
+    "longDescription": "Collect, store, and analyze Path of Exile 2 market data locally.",
+    "windows": {
+      "webviewInstallMode": {
+        "silent": true,
+        "type": "downloadBootstrapper"
+      },
+      "nsis": {
+        "installMode": "currentUser"
+      }
+    }
   }
 }

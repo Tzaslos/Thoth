@@ -55,3 +55,6 @@ Thumbs.db
 desktop.ini
 .vscode/
 .idea/
+
+# Locally generated release packages and archives
+release/

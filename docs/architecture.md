@@ -135,3 +135,7 @@ Alert evaluation runs after fresh stash observations are persisted by the existi
 # Phase 10 item metadata
 
 Item attributes reuse `market_items.metadata_json` normalized from the existing poe.ninja public market adapter. The Rust `MarketItemAttributes` parser bounds stored payload size, groups, and text; it keeps modifier objects intact and degrades malformed metadata to an unavailable status without failing valuation/detail responses. Collection merges newly supplied JSON keys into existing metadata so partial or omitted optional fields do not erase prior values. Market Explorer, Watchlists, Tauri commands, and MCP call the shared `MarketExplorerService`; none starts a separate collector or external lookup. See [item metadata](item-metadata.md) and [modifier inspector](modifier-inspector.md).
+
+# Remote inference deployment
+
+Phase 09 adds an optional standalone `thoth-host.exe` gateway. The gateway listens only on `127.0.0.1`, uses its own host registry database, and proxies approved inference to Lemonade's loopback API. Tailscale Serve may provide private HTTPS access to that gateway. Client databases, market tools and permissions remain local; see [remote AI architecture](remote-ai-architecture.md).

@@ -15,7 +15,7 @@ Run the same installer type used for the existing installation where possible. D
 
 ## First launch after upgrade
 
-Start THOTH and allow SQLx migrations to finish. Do not delete, replace, or rename the existing database to work around a migration error. Confirm that market observations, historical prices, currency rates, watchlists, alerts, conversation history, assistant preferences, appearance settings and remote-client settings remain present. Credentials are held in Windows Credential Manager and are not in the database backup. If credentials are absent after a profile change, configure them again in Assistant Settings.
+Start THOTH and allow SQLx migrations to finish. For the Phase 12 remote AI physical acceptance candidate, confirm **Help & About → Build information** shows `v0.1.1-beta.1`. Do not delete, replace, or rename the existing database to work around a migration error. Confirm that market observations, historical prices, currency rates, watchlists, alerts, conversation history, assistant preferences, appearance settings and remote-client settings remain present. Credentials are held in Windows Credential Manager and are not in the database backup. If credentials are absent after a profile change, configure them again under **AI Settings**.
 
 ## Rollback
 

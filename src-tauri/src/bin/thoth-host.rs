@@ -4,6 +4,10 @@ use thoth_lib::remote_host::{run_host, HostCommand};
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut args = std::env::args().skip(1);
     let command = match args.next().as_deref() {
+        Some("--version") | Some("-V") => {
+            println!("{}", thoth_lib::build_identity());
+            return Ok(());
+        }
         Some("serve") => HostCommand::Serve,
         Some("status") => HostCommand::Status,
         Some("clients") => HostCommand::Clients,

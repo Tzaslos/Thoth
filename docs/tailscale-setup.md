@@ -13,7 +13,7 @@ tailscale serve --bg 13307
 tailscale serve status
 ```
 
-Confirm the hostname is reachable as `https://<host>.<tailnet>.ts.net`, and that certificate validation succeeds. Configure that exact HTTPS origin in THOTH Assistant Settings. THOTH rejects plain HTTP for remote endpoints and does not disable TLS validation.
+Confirm the hostname is reachable as `https://<host>.<tailnet>.ts.net`, and that certificate validation succeeds. Configure that exact HTTPS origin in THOTH **AI Settings**. THOTH rejects plain HTTP for remote endpoints and does not disable TLS validation.
 
 ## Same-tailnet devices
 

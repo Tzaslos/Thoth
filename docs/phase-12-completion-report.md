@@ -1,10 +1,10 @@
 # Phase 12 completion report
 
-**Status:** Release preparation is implemented on `feature/phase-12-release`. The branch is not merged. Do not publish the prerelease until the pending installation, upgrade, device, and security acceptance checks below are completed.
+**Status:** The original `0.1.0` Phase 12 artifact set is superseded by the `0.1.1` (`v0.1.1-beta.1`) remote-settings correction. The branch remains unmerged; authenticated client inference and clean-install/upgrade acceptance are still pending. See [release candidate correction](phase-12-release-candidate-correction.md) for the current candidate.
 
 **Integration baseline:** `5622b537eeaa20911bf9dfaf4f1d473dcb57227` (main after Phase 11).
 **Phase 09 reconciliation:** `16fcf7e` and `4aabc06` are on this branch; Phase 10/11 behavior and ordered migrations 0009/0010 are retained.
-**Release metadata:** THOTH `0.1.0`, application ID `com.thoth.market-intelligence`, x64 Windows MSI and NSIS targets. Rust MSRV remains 1.88.0, `rmcp` remains 3.15.0, and frontend package management remains npm.
+**Original candidate metadata:** THOTH `0.1.0`, application ID `com.thoth.market-intelligence`, x64 Windows MSI and NSIS targets. Rust MSRV remains 1.88.0, `rmcp` remains 3.15.0, and frontend package management remains npm. The corrective candidate increments the application version to `0.1.1`.
 
 ## Delivered
 
@@ -36,6 +36,8 @@
 | Prerelease preparation | Draft notes are prepared in `docs/phase-12-prerelease-draft.md`. A GitHub draft release was not created: `gh` CLI is not installed, and the connected GitHub tool exposes read-only release access without a draft-release creation operation. |
 
 ## Release artifacts
+
+The `0.1.0` artifacts below are retained as historical evidence only. They do not contain the direct AI Settings entry or the new build identity. The corrected `0.1.1` assets and checksums are documented in the release candidate correction report.
 
 Local, ignored test candidate artifacts are in `release/THOTH-0.1.0-phase-12-test/`:
 

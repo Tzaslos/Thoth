@@ -4,7 +4,7 @@ Local-first market intelligence for Path of Exile 2. THOTH owns market collectio
 
 ## Project status
 
-Phase 09 remote AI hosting and Phase 12 release preparation are on `feature/phase-12-release`; clean install/upgrade and remote multi-machine acceptance remain pending. Phase 11 adds configurable application themes and appearance settings. The minimum Rust version remains 1.88.0; `rmcp` remains pinned to 3.15.0. See the [Phase 12 completion report](docs/phase-12-completion-report.md) for test evidence and release gates.
+Phase 09 remote AI hosting and Phase 12 release preparation are on `feature/phase-12-release`. The corrected physical test candidate is `v0.1.1-beta.1`; clean install/upgrade and authenticated remote inference acceptance remain pending. Open **AI Settings** directly from the sidebar to choose local or remote mode. Phase 11 adds configurable application themes and appearance settings. The minimum Rust version remains 1.88.0; `rmcp` remains pinned to 3.15.0. See the [Phase 12 completion report](docs/phase-12-completion-report.md) and [release candidate correction](docs/phase-12-release-candidate-correction.md) for test evidence and release gates.
 
 ## Prerequisites
 
@@ -98,6 +98,7 @@ The frontend and Rust suites check navigation, local settings initialization/per
 - [Phase 06 completion report](docs/phase-06-completion-report.md)
 - [Phase 12 completion report](docs/phase-12-completion-report.md)
 - [Phase 12 prerelease draft notes](docs/phase-12-prerelease-draft.md)
+- [Phase 12 release candidate correction](docs/phase-12-release-candidate-correction.md)
 - [Windows installation](docs/installation.md)
 - [Windows compatibility](docs/windows-compatibility.md)
 - [Upgrading](docs/upgrading.md)

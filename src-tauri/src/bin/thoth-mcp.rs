@@ -3,6 +3,10 @@ use thoth_lib::{run_mcp, McpMode};
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mode = match std::env::args().nth(1).as_deref() {
+        Some("--version") | Some("-V") => {
+            println!("{}", thoth_lib::build_identity());
+            return Ok(());
+        }
         Some("--stdio") => McpMode::Stdio,
         Some("--http") => {
             let port = std::env::var("THOTH_MCP_PORT")

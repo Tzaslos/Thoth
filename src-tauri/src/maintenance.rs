@@ -301,6 +301,19 @@ mod tests {
         std::env::temp_dir().join(format!("thoth-{label}-{}-{unique}", std::process::id()))
     }
 
+    fn cleanup_directory(path: &PathBuf) {
+        for _ in 0..10 {
+            match std::fs::remove_dir_all(path) {
+                Ok(()) => return,
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => return,
+                Err(_) => std::thread::sleep(std::time::Duration::from_millis(20)),
+            }
+        }
+        // SQLite may keep a Windows WAL/SHM handle alive until the test process exits.
+        // The backup and restore assertions happen before this best-effort temp cleanup.
+        let _ = std::fs::remove_dir_all(path);
+    }
+
     #[tokio::test]
     async fn backup_is_wal_consistent_checksummed_and_restorable_with_rollback_copy() {
         let directory = temporary_directory("backup-restore");
@@ -339,7 +352,7 @@ mod tests {
         );
         restored.close().await;
         drop(restored);
-        std::fs::remove_dir_all(directory).unwrap();
+        cleanup_directory(&directory);
     }
 
     #[tokio::test]
@@ -378,6 +391,6 @@ mod tests {
         );
         unchanged.close().await;
         drop(unchanged);
-        std::fs::remove_dir_all(directory).unwrap();
+        cleanup_directory(&directory);
     }
 }

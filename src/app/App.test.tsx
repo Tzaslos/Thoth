@@ -21,10 +21,13 @@ beforeEach(() => {
   );
   mocks.invoke.mockImplementation((command: string, args?: { key: string; value: string }) => {
     if (command === "get_app_info") {
-      return Promise.resolve({ version: "0.1.0", databasePath: "local.sqlite3", deploymentMode: "standalone", logLevel: "info" });
+      return Promise.resolve({ version: "0.1.1", releaseDesignation: "v0.1.1-beta.1", sourceCommit: "0123456789abcdef", buildDateUtc: "2026-12-18T00:00:00Z", targetArchitecture: "x86_64-pc-windows-msvc", databasePath: "local.sqlite3", deploymentMode: "standalone", logLevel: "info" });
     }
     if (command === "get_settings") return Promise.resolve([...mocks.settings]);
     if (command === "get_leagues") return Promise.resolve([{ id: "Standard", name: "Standard", active: true }]);
+    if (command === "assistant_get_settings") return Promise.resolve([]);
+    if (command === "assistant_refresh_models") return Promise.resolve([]);
+    if (command === "assistant_update_setting") return Promise.resolve();
     if (command === "get_market_categories") return Promise.resolve([{ id: "currency", displayName: "Currency", apiCategory: "Currency", collectionType: "exchange", enabled: true }]);
     if (command === "get_dashboard_summary") return Promise.resolve({ leagueId: "Standard", itemCount: 0, stashCategoryCount: 0, latestItemObservationAt: null, validCurrencyRateCount: 0, currencyCategoryCount: 0, latestCurrencyObservationAt: null, priceSnapshotCount: 0, currencySnapshotCount: 0, historicalItemCount: 0, latestObservationAt: null, observationAgeSeconds: null, freshness: "unavailableSourceData", source: { name: "Public PoE2 market API", enabled: true, healthStatus: "unknown", lastSuccessfulCollection: null, lastAttemptedCollection: null, healthMessage: null }, latestJob: null });
     if (command === "get_dashboard_activity") return Promise.resolve([]);
@@ -72,6 +75,30 @@ describe("application shell", () => {
 
     expect((await screen.findByRole("status")).textContent).toBe("Saved locally. Restart THOTH to apply.");
     expect(mocks.invoke).toHaveBeenCalledWith("update_setting", { key: "log_level", value: "debug" });
+  });
+
+  it("exposes AI connection settings directly from the sidebar without requiring local Lemonade", async () => {
+    render(<App />);
+    await screen.findByRole("heading", { name: "Overview" });
+    fireEvent.click(screen.getByRole("button", { name: "AI Settings" }));
+
+    const mode = await screen.findByRole("combobox", { name: "AI connection mode" });
+    expect(screen.getByRole("option", { name: "Remote THOTH AI Host" })).toBeTruthy();
+    fireEvent.change(mode, { target: { value: "remote" } });
+
+    expect(await screen.findByRole("textbox", { name: "Remote AI host endpoint" })).toBeTruthy();
+    expect(mocks.invoke).toHaveBeenCalledWith("assistant_update_setting", { key: "assistant_ai_connection_mode", value: "remote" });
+  });
+
+  it("shows embedded release identity in Help & About", async () => {
+    render(<App />);
+    await screen.findByRole("heading", { name: "Overview" });
+    fireEvent.click(screen.getByRole("button", { name: "Help & about" }));
+
+    expect(await screen.findByText("v0.1.1-beta.1")).toBeTruthy();
+    expect(screen.getByText("0123456789abcdef")).toBeTruthy();
+    expect(screen.getByText("2026-12-18T00:00:00Z")).toBeTruthy();
+    expect(screen.getByText("x86_64-pc-windows-msvc")).toBeTruthy();
   });
 
   it("opens collection status and triggers a manual Rust collection", async () => {

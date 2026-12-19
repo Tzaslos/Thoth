@@ -4,6 +4,10 @@ use thoth_lib::ServiceMode;
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mode = match std::env::args().nth(1).as_deref() {
+        Some("--version") | Some("-V") => {
+            println!("{}", thoth_lib::build_identity());
+            return Ok(());
+        }
         Some("--backup") => {
             let directory = std::env::args()
                 .nth(2)

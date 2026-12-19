@@ -58,7 +58,7 @@ Implemented and merged to main. The approved local-first assistant has read-only
 
 ## Phase 09 — Remote AI hosting and Tailscale connectivity
 
-Implementation reconciled from `feature/phase-09-remote-ai-hosting` onto the Phase 12 main baseline without duplicating migration 0009 or losing migration 0010 and Phase 10/11. Gateway/client automated tests pass; live remote-device acceptance remains pending. Do not mark this phase fully accepted until the actual-device tests in Phase 12 are complete. See [Phase 09 completion report](phase-09-completion-report.md).
+Implementation reconciled from `feature/phase-09-remote-ai-hosting` onto the Phase 12 main baseline without duplicating migration 0009 or losing migration 0010 and Phase 10/11. The `v0.1.1-beta.1` correction adds a direct AI Settings sidebar route and embedded build identity so the gaming PC can be checked without inspecting source. Gateway/Tailscale connectivity and authorization passed the user's physical tests; authenticated desktop model discovery and inference remain pending. Do not mark this phase fully accepted until the outstanding actual-device tests are complete. See [Phase 09 completion report](phase-09-completion-report.md) and [Phase 12 release candidate correction](phase-12-release-candidate-correction.md).
 
 ## Phase 10 — Item intelligence (implemented and merged)
 

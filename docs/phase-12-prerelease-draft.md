@@ -1,6 +1,6 @@
 # THOTH Phase 12 prerelease draft
 
-**State:** Draft release notes prepared. Not published. The artifacts below are local test candidates and must not be presented as an accepted production release before the remaining gates in `phase-12-completion-report.md` pass.
+**Release:** `v0.1.1-beta.1` (application version `0.1.1`). **State:** Draft release notes prepared. Not published. The prior `0.1.0` artifacts are retained separately and are superseded for physical remote-AI testing.
 
 ## Highlights
 
@@ -9,10 +9,12 @@
 - Windows installation, compatibility, upgrade, security, troubleshooting, and backup/restore guidance.
 - WAL-aware SQLite backup, integrity and migration-history verification, checksums, and explicitly confirmed restore with pre-restore rollback copy.
 - Phase 09 implementation reconciled with the Phase 10/11 code and ordered database migrations.
+- Direct **AI Settings** sidebar access for Local and Remote mode; About screen build identity for release verification.
+- Build identity compiled into the desktop and companion executables: source commit, UTC build timestamp, designation, and target architecture.
 
 ## Test candidate assets
 
-Local files are in the ignored `release/THOTH-0.1.0-phase-12-test/` folder. They are unsigned and have not passed clean-profile install, upgrade, uninstall, or real-device acceptance. `SHA256SUMS.txt` in that directory lists the verified hashes for all five packages.
+The corrected local files are in the ignored `release/THOTH-0.1.1-beta.1/` folder. They are unsigned and have not passed clean-profile install, upgrade, uninstall, or authenticated remote inference acceptance. `SHA256SUMS.txt` in that directory lists the verified hashes for all five packages. See `docs/phase-12-release-candidate-correction.md` for exact evidence and status.
 
 ## Before publishing
 

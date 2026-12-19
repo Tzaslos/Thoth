@@ -13,12 +13,14 @@ The initial release target is Windows 11 x64. Windows 10 x64 is conditional: Win
 
 ## Install
 
+The corrected physical acceptance candidate is **THOTH `0.1.1` (`v0.1.1-beta.1`)**. Confirm this release designation in **Help & About → Build information** after launch. The source commit, UTC build time, and target architecture are embedded in the application.
+
 Use either the NSIS setup executable or MSI from the same release. Verify the published SHA-256 checksum before launch. The NSIS package is configured for the current Windows user and should not require elevation. The MSI follows the WiX package's installation scope and may request elevation; use the NSIS installer when a per-user installation is preferred. Do not install both formats over one another.
 
-The application name is THOTH and its application identifier is `com.thoth.market-intelligence`. The installer creates the application shortcut; the exact start-menu path and uninstall behavior must be confirmed against the tested release artifacts before public release.
+The application name is THOTH and its application identifier is `com.thoth.market-intelligence`. The installer creates the application shortcut; the exact start-menu path and uninstall behavior must be confirmed against the tested release artifacts before public release. Open **AI Settings** directly from the left sidebar to choose Local Lemonade or Remote THOTH AI Host. Remote mode does not require Lemonade on the client.
 
 ## First run
 
-THOTH creates its SQLite database under `%APPDATA%\com.thoth.market-intelligence\thoth.sqlite3` and applies ordered SQLx migrations at startup. It can start without a market source, local model provider, or remote host. A network connection is needed for poe.ninja collection. Choose local AI, a configured remote THOTH host, or Disabled in Assistant Settings. ElevenLabs is a separate cloud speech service and requires its explicit consent setting.
+THOTH creates its SQLite database under `%APPDATA%\com.thoth.market-intelligence\thoth.sqlite3` and applies ordered SQLx migrations at startup. It can start without a market source, local model provider, or remote host. A network connection is needed for poe.ninja collection. Choose local AI, a configured remote THOTH host, or Disabled in **AI Settings**. ElevenLabs is a separate cloud speech service and requires its explicit consent setting.
 
 See [upgrading](upgrading.md), [backup and restore](backup-and-restore.md), [Windows compatibility](windows-compatibility.md), [assistant client setup](assistant-client-setup.md), and [remote AI host setup](remote-ai-host-setup.md).

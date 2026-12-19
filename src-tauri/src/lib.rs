@@ -19,6 +19,17 @@ mod watchlists;
 
 pub use mcp::McpMode;
 
+pub fn build_identity() -> String {
+    format!(
+        "THOTH {} ({}, commit {}, built {}, {})",
+        env!("CARGO_PKG_VERSION"),
+        env!("THOTH_RELEASE_DESIGNATION"),
+        env!("THOTH_BUILD_COMMIT"),
+        env!("THOTH_BUILD_DATE_UTC"),
+        env!("THOTH_TARGET_ARCHITECTURE"),
+    )
+}
+
 #[cfg(test)]
 mod db_tests;
 

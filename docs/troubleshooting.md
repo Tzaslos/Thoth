@@ -14,6 +14,8 @@ Local AI requires Lemonade running on the configured loopback endpoint and an in
 
 ## Remote AI is unavailable
 
+Remote mode is configured under the dedicated **AI Settings** item in the left sidebar. The ordinary Assistant page is the chat experience; the general Settings page contains application preferences. Confirm **Help & About → Build information** reports `v0.1.1-beta.1` before troubleshooting an older installation. In versions before this correction, AI connection settings were nested inside the general Settings page and there was no dedicated navigation entry.
+
 Check that the host is running, the client ID and credential match the independent host registry, its model is downloaded and allowlisted, and the per-client capability/model grant is enabled. Verify the exact HTTPS MagicDNS origin and certificate through Tailscale Serve. THOTH does not configure Serve. Do not use Funnel, port forwarding, or an untrusted TLS bypass. Host-side remote inference failures do not indicate a client-side market-data failure.
 
 ## Whisper or Kokoro fails

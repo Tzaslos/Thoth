@@ -14,6 +14,8 @@ This checklist is a gate, not a statement that every item has passed. Record env
 ## Package and sign
 
 - [ ] Product metadata, app ID, icons, version and installer metadata agree.
+- [ ] About screen reports version, release designation, source commit, UTC build time and target architecture; companion `--version` output matches.
+- [ ] `AI Settings` is directly accessible from the sidebar in the packaged app without a local Lemonade runtime.
 - [ ] Debug and release desktop binaries build.
 - [ ] MSI and NSIS are built and independently installed, launched, upgraded and uninstalled on a clean test system.
 - [ ] Per-user/elevation behavior, WebView2 prerequisite behavior, shortcuts, install paths and removal behavior are observed.

@@ -1,6 +1,7 @@
 # Known limitations
 
-- Phase 09 remote AI implementation has been reconciled, but live multi-machine acceptance is not complete. Same-tailnet Tailscale Serve HTTPS, gaming-PC behavior, separate-tailnet shared-device access, remote Qwen/tool calls, remote Whisper/Kokoro, concurrency, credential rotation/revocation, and restart recovery require actual-device evidence.
+- The user reports successful Tailscale transport and HTTPS gateway reachability from the gaming PC, HTTP 401 for unauthenticated requests, and successful client registration plus host/client model and capability grants. Authenticated app-side discovery and inference, tool execution, Whisper/Kokoro, separate-tailnet access, concurrency, rotation/revocation and restart recovery still require actual-device evidence.
+- Before this correction, AI connection settings were only available inside generic Settings and were not exposed as a direct navigation destination. The exact previous gaming-PC build could not be identified because it did not show a source commit or release designation.
 - No clean Windows 11 or Windows 10 installer installation, upgrade, uninstall, or full backup/restore cycle is claimed until recorded in the Phase 12 report.
 - Windows 10 Home/Pro reached end of support on October 14, 2025. Windows 10 is conditional on an applicable maintained lifecycle and security updates.
 - Windows ARM64, macOS, Linux, and Windows Server are not release targets.

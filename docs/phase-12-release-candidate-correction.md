@@ -37,10 +37,11 @@ Changes cover `package.json`/`package-lock.json`, `src-tauri/Cargo.toml`/`Cargo.
 | Rust 1.88 all-target tests | Passed: 106 library tests and 2 MCP transport integration tests. |
 | Rust 1.88 all-target checks | Passed with `--locked`. |
 | Rust formatting and diff whitespace | Passed. |
-| Windows Tauri production build | Pending clean committed build. |
-| MSI and NSIS | Pending final clean build and archive inspection. |
-| Companion builds and `--version` | Pending final clean build/output check. |
-| Artifact hashes/manifest | Pending final packaging. |
+| Clean source state | Built from commit `4d2e01a4c4bb84a2ef3e53e0ecea69c688828158`; working tree was clean. |
+| Windows Tauri production build | Passed: `npm run tauri -- build`, Rust 1.88, fresh `src-tauri/target/phase12-rc-build`, production frontend rebuilt during packaging. |
+| MSI and NSIS | Both built x64. MSI metadata reports ProductName `THOTH`, ProductVersion `0.1.1`; NSIS file metadata reports THOTH `0.1.1`. |
+| Companion builds and `--version` | `thoth-host`, `thoth-mcp`, and `thoth-service` built from the same source revision. All three report the same version, release designation, full commit, UTC build time, and target triple. |
+| Artifact hashes/manifest | All five package hashes verified against `BUILD-MANIFEST.json` and `SHA256SUMS.txt`; all three ZIP contents inspected. |
 | Installed package acceptance | Not run here; see below. |
 
 ## Physical acceptance evidence and limits
@@ -51,7 +52,7 @@ The exact previous installer version on the gaming PC was not available to inspe
 
 ## Candidate artifacts
 
-Expected local output directory: `release/THOTH-0.1.1-beta.1/` (ignored by Git). It must contain:
+Local output directory: `release/THOTH-0.1.1-beta.1/` (ignored by Git), built from source commit `4d2e01a4c4bb84a2ef3e53e0ecea69c688828158`, build time `2026-12-19T04:56:01.0539169Z`, target `x86_64-pc-windows-msvc`:
 
 - `THOTH_0.1.1_x64-setup.exe`
 - `THOTH_0.1.1_x64_en-US.msi`
@@ -60,7 +61,22 @@ Expected local output directory: `release/THOTH-0.1.1-beta.1/` (ignored by Git).
 - `THOTH-Service-Windows-x64.zip`
 - `SHA256SUMS.txt`, `RELEASE-NOTES.md`, and `BUILD-MANIFEST.json`
 
-Exact installer paths, source commit, and hashes will be recorded here after the clean committed build. The packages are unsigned in this environment; verify hashes before use, and do not treat them as signed production releases.
+Exact installer paths:
+
+- `C:\Users\ruben\OneDrive\Desktop\Projects\Thoth\release\THOTH-0.1.1-beta.1\THOTH_0.1.1_x64-setup.exe`
+- `C:\Users\ruben\OneDrive\Desktop\Projects\Thoth\release\THOTH-0.1.1-beta.1\THOTH_0.1.1_x64_en-US.msi`
+
+SHA-256:
+
+| Artifact | SHA-256 |
+|---|---|
+| `THOTH_0.1.1_x64-setup.exe` | `f8a8ce6b00a7a4fd5f9940b70e046ca639ca928e37da5f84b0b0e6bc42189f66` |
+| `THOTH_0.1.1_x64_en-US.msi` | `e4d5b592fb368bfd018ee4518c276bfe66a218590a17eb3038ac65fcccbc965d` |
+| `THOTH-Host-Windows-x64.zip` | `e53688218a61c9de2f95fa99e8536b8e8682ae9172c09979a6276bf4451ed845` |
+| `THOTH-MCP-Windows-x64.zip` | `52acef54000999c62f2d1597d2c5a82cfdbdf7d560533709a65b36f62fcf0952` |
+| `THOTH-Service-Windows-x64.zip` | `c0cdec3b381ffbe08ed89d371a32dd4f904d68851849bb6f7dfe6aadd9b2ca9d` |
+
+The same values are in `SHA256SUMS.txt` and `BUILD-MANIFEST.json`. The packages are unsigned in this environment; verify hashes before use, and do not treat them as signed production releases.
 
 ## Remaining user acceptance
 

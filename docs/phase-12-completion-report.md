@@ -6,6 +6,12 @@
 **Phase 09 reconciliation:** `16fcf7e` and `4aabc06` are on this branch; Phase 10/11 behavior and ordered migrations 0009/0010 are retained.
 **Original candidate metadata:** THOTH `0.1.0`, application ID `com.thoth.market-intelligence`, x64 Windows MSI and NSIS targets. Rust MSRV remains 1.88.0, `rmcp` remains 3.15.0, and frontend package management remains npm. The corrective candidate increments the application version to `0.1.1`.
 
+## Corrected remote-AI candidate
+
+The `v0.1.1-beta.1` correction is committed as source `4d2e01a4c4bb84a2ef3e53e0ecea69c688828158` on `feature/phase-12-release`. It exposes a dedicated **AI Settings** sidebar destination and adds embedded build identity in **Help & About**. Verification passed: 48 frontend tests, 106 Rust library tests plus 2 MCP integration tests, Rust checks/formatting, and a clean Rust 1.88 Tauri production build that produced both x64 installer formats and all three companion archives. Package paths, build identity, exact checksums, root cause, and unperformed acceptance checks are in [the release candidate correction report](phase-12-release-candidate-correction.md).
+
+Local ignored candidate directory: `release/THOTH-0.1.1-beta.1/`. The 0.1.0 artifacts below remain unchanged and are historical; they are superseded for the user's remote-AI acceptance test. The corrected application has not been installed over the user's existing profile, and authenticated desktop inference remains unverified.
+
 ## Delivered
 
 - Windows compatibility, installation, upgrade, backup/restore, troubleshooting, privacy, security, known limitations, and release checklist documentation.
